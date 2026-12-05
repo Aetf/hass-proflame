@@ -116,7 +116,7 @@ these.
 | S4 | Home Assistant starts and the belief is restored. |
 | S5 | The transmitter becomes unavailable, or comes back. |
 | S6 | A transmission fails. |
-| S7 | Nothing has been transmitted successfully for the reconcile interval. |
+| S7 | The reconcile interval has passed since the last transmission attempt, or since startup if there was none, with a belief the reconciler may re-assert. |
 
 ## Control ownership: every edge
 
@@ -204,53 +204,56 @@ by the air but not by the appliance, a handset press during a radio outage, the
 appliance losing mains power. There is no way to ask it, so the only way to
 close the gap is to say it again.
 
-So the belief is re-transmitted whenever **nothing has been transmitted
-successfully for the reconcile interval**. This is what makes Home Assistant
-the source of truth rather than merely a hopeful narrator.
+So, if the user opts in, the belief is re-transmitted whenever **nothing has
+been transmitted for the reconcile interval**. The interval defaults to zero,
+which disables it: an unattended transmitter on a gas appliance is something a
+user chooses, not something they get by installing the integration.
 
-Timing it from the last success rather than from a fixed clock is what keeps it
-from talking over itself: a fireplace being actively used resets the timer with
-every command and never reconciles at all, and one nobody has touched
-reconciles exactly as often as the interval says. No separate rule is needed to
-suppress a re-assertion that has just been made redundant — the mechanism
-cannot produce one.
+Timing it from the last transmission rather than from a fixed clock is what
+keeps it from talking over itself: a fireplace being actively used resets the
+timer with every command and never reconciles at all, and one nobody has
+touched reconciles exactly as often as the interval says. No separate rule is
+needed to suppress a re-assertion that has just been made redundant — the
+mechanism cannot produce one.
 
-A restart is the same event by construction: nothing has been transmitted since
-Home Assistant came up. In fact, it does not even wait an interval — with no
-transmission to count from, it reconciles as soon as the transmitter becomes
-usable. That is the case with the most to repair, since the handset may have
-been used throughout the restart with nothing listening, and it needs no
-special path beyond having no clock to read.
+With nothing transmitted yet in this run of Home Assistant, the interval counts
+from startup. A restart transmits nothing: it is when the belief is least
+certain, since the handset may have been used throughout it with nothing
+listening, and that is a reason to stay quiet, not to speak.
 
 A re-assertion carries origin `reconcile` and transmits the state already
 believed, so it produces no change and nothing downstream reacts to it. It is
 invisible to both state machines above, by construction.
 
-### It is not symmetric, and the asymmetry is the whole safety argument
+### It only ever says "off"
 
 Re-asserting `power = off` can only ever extinguish. If the belief is right it
 changes nothing; if the belief is wrong, the error it corrects is a fire
 burning that Home Assistant thinks is out — which is the one worth correcting.
 
-Re-asserting `power = on` can relight. If the belief is stale — something put
-the fire out, and we did not hear it — a re-assertion lights a gas appliance
-that a person may have deliberately extinguished, possibly with nobody there.
+Re-asserting `power = on` could relight. If the belief is stale — something
+put the fire out, and we did not hear it — a re-assertion would light a gas
+appliance that a person may have deliberately extinguished, possibly with
+nobody there. So the reconciler never does it: while the fire is believed lit,
+it schedules nothing, and a fire going out is a change of belief that brings it
+back.
 
-What makes that tolerable rather than reckless is that **the reconciler only
-runs while the transmitter is usable, and a usable transmitter is also
-listening**. The window for a stale `on` is a period where we could not hear
-the handset but could still reach the fireplace, which means a radio in range
-of one and not the other. Residual, not zero, and worth stating rather than
-waving away.
+A continuous pilot is a standing flame as well. An `off` frame that says
+continuous pilot asks the appliance to keep that pilot burning, and a stale
+belief there asks for gas somebody may have turned off. So a belief with a
+continuous pilot is left alone too, unless the user turns on the separate
+option that includes it.
 
-The corollary is that the `off` case deserves the most diligence, and it is
-also the cheapest: it is the assertion that cannot do harm.
+Both conditions are checked when the re-assertion is scheduled and again
+immediately before it is transmitted, since a handset frame can light the fire
+in between.
 
 ### Edges
 
 | event | effect |
 |-------|--------|
 | S7, transmitter usable | Transmit the believed state. No state change, no listeners. |
+| belief becomes lit, or gains a continuous pilot not opted into | Schedule nothing. The next change of belief schedules again. |
 | S7, transmitter unavailable | Schedule nothing. The transmitter's own state is watched instead, so the radio coming back is what triggers the catch-up. |
 | any successful transmission | Restart the interval from it. |
 | a failed transmission | Restart the interval from it too. |
@@ -264,10 +267,9 @@ is then also the last success, and turns a spin into one retry per interval
 when they do not. A failed attempt also leaves the belief untouched, so there
 is no new divergence to hurry about.
 
-The interval is configurable, in the same options flow as the temperature
-sensor, and can be turned off. The default is fifteen minutes: about a second
-of air time each, which bounds how long a divergence can go unnoticed to a
-quarter of an hour for a tenth of a percent of the radio's time.
+The interval and the continuous-pilot option are in the same options flow as
+the temperature sensor. Each re-assertion is about a second of air time, so
+even a short interval costs a negligible share of the radio.
 
 ## Observability
 
@@ -296,7 +298,7 @@ everything for an hour looks exactly like a fireplace nobody has touched.
    when Home Assistant drives, the handset's own thermostat does not. A
    re-assertion is exempt, and has to be — clearing the bit there would make
    re-asserting a belief change it, switching off a handset thermostat mode
-   that was faithfully followed off the air a quarter of an hour earlier. This
+   that was faithfully followed off the air one interval earlier. This
    is invariant 6 taking precedence, not an exception to it.
 5. At most one automatic driver exists at a time. Today that is the thermostat.
 6. A re-assertion is not a change. The reconciler transmits what is already

@@ -300,8 +300,7 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
         """Pick up the request this thermostat was holding when it stopped.
 
         Nothing is transmitted here. If the room needs heat the next tick says
-        so a minute later, and starting up is already noisy enough on a shared
-        radio — the reconciler transmits at startup as it is.
+        so a minute later.
         """
         if (stored := await self.async_get_last_extra_data()) is None:
             return

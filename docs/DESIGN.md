@@ -25,20 +25,18 @@ frame the air carried, but the appliance did not act on, a handset press
 while the receiver was down, a mains interruption. None of that is
 detectable, so the only repair available is to say the whole state again.
 
-Re-sending is timed from the last transmission rather than on a fixed clock,
+It is opt-in: the interval defaults to 0, which never re-sends. Once enabled,
+re-sending is timed from the last transmission rather than on a fixed clock,
 so an actively used fireplace never re-asserts and an untouched one does so
-exactly as often as the interval (an option; 0 disables) says. A restart
-reconciles as soon as the transmitter is usable, since nothing has been said
-in that run at all.
+exactly as often as the interval says. A restart transmits nothing; the
+interval counts from startup.
 
-Re-asserting is not symmetric, and that is the safety argument. `power = off`
-can only ever extinguish, and the error it corrects — a fire burning that
-Home Assistant believes is out — is the one worth correcting. `power = on`
-can relight a gas appliance somebody put out, if the belief has gone stale.
-What bounds it is that a transmitter able to reconcile is also listening, so
-a stale belief needs a radio in range of the fireplace but not of the
-handset. Residual rather than zero, and [STATE.md](STATE.md) says so rather
-than waving it away.
+It only ever re-sends a fire that is off. `power = off` can only extinguish,
+and the error it corrects — a fire burning that Home Assistant believes is
+out — is the one worth correcting. `power = on` could relight a gas appliance
+somebody put out, if the belief has gone stale, so a timer never says it. A
+continuous pilot is a standing flame too, and is left alone unless a separate
+option includes it. [STATE.md](STATE.md) has the edges.
 
 ## The thermostat — and where safety belongs
 

@@ -8,11 +8,19 @@ None of it can be detected — the appliance answers no questions — so the onl
 available repair is to say the whole state again and let the next frame carry
 it.
 
-Timed from the last time anything was successfully transmitted rather than on a
-fixed cadence, because a fireplace being actively used is already being told
-its state repeatedly. There is nothing to repair a minute after a command
-landed, and re-asserting then is air time on a shared half-duplex radio spent
-saying something that was just said.
+It only ever says that the fire is **off**. A re-assertion is a transmission
+nobody asked for, made by a timer, possibly with nobody in the room; saying
+`power = on` there would light a gas appliance on the strength of a belief that
+may have gone stale. Saying `off` can only put a fire out. A continuous pilot is
+a standing flame too, so a belief that includes one is left alone as well
+unless the user opts in. Both are off by default, along with the whole thing:
+the interval defaults to zero.
+
+Timed from the last transmission attempt, or from startup if there has been
+none, rather than on a fixed cadence. A fireplace being actively used is
+already being told its state repeatedly; there is nothing to repair a minute
+after a command landed. And a restart is not a reason to transmit: it is
+exactly when the belief is least certain.
 """
 
 from __future__ import annotations
@@ -39,12 +47,19 @@ class ProflameReconciler:
     """Re-asserts the believed state once the radio has been quiet long enough."""
 
     def __init__(
-        self, hass: HomeAssistant, device: ProflameDevice, interval: timedelta
+        self,
+        hass: HomeAssistant,
+        device: ProflameDevice,
+        interval: timedelta,
+        *,
+        continuous_pilot: bool,
     ) -> None:
         """Initialize the reconciler."""
         self.hass = hass
         self.device = device
         self.interval = interval
+        self.continuous_pilot = continuous_pilot
+        self._started = dt_util.utcnow()
         self._cancel_timer: Callable[[], None] | None = None
         self._running = False
 
@@ -73,6 +88,8 @@ class ProflameReconciler:
 
     @callback
     def _handle_device_update(self, _change: Change) -> None:
+        # Also how a fire going out brings this back after it stood down for
+        # one that was lit: every change of belief arrives here.
         self._async_schedule()
 
     @callback
@@ -84,6 +101,20 @@ class ProflameReconciler:
         state = self.hass.states.get(self.device.transmitter)
         return state is not None and state.state != STATE_UNAVAILABLE
 
+    @property
+    def _may_reassert(self) -> bool:
+        """Whether the believed state is one a timer is allowed to say again.
+
+        Only an extinguished fire, and only without a standing pilot unless
+        that was opted into. Anything else asks for gas to burn, and that is
+        for a person or something they set up to decide, not a timer acting
+        on a belief nobody has confirmed.
+        """
+        state = self.device.state
+        if state.power:
+            return False
+        return self.continuous_pilot or not state.pilot
+
     @callback
     def _async_cancel(self) -> None:
         if self._cancel_timer is not None:
@@ -91,8 +122,8 @@ class ProflameReconciler:
             self._cancel_timer = None
 
     @callback
-    def _async_deadline(self) -> datetime | None:
-        """When the state should next be re-asserted, or `None` for now.
+    def _async_deadline(self) -> datetime:
+        """When the state should next be re-asserted.
 
         Counted from the last *attempt* rather than strictly from the last
         success. Counting only successes would spin: a failed reconcile leaves
@@ -100,15 +131,13 @@ class ProflameReconciler:
         the retry is immediate, forever, against a radio that is plainly not
         working.
 
-        `None` means nothing has been transmitted at all in this run of Home
-        Assistant, which is the case with the most to repair — the handset may
-        have been used throughout a restart with nothing listening — so it does
-        not wait an interval to find out.
+        With nothing attempted yet in this run of Home Assistant, counted from
+        startup, so that starting up transmits nothing.
         """
-        attempts = [at for at in (self.device.last_success, self.device.last_failure) if at]
-        if not attempts:
-            return None
-        return max(attempts) + self.interval
+        attempts = [
+            at for at in (self.device.last_success, self.device.last_failure) if at
+        ]
+        return max([self._started, *attempts]) + self.interval
 
     @callback
     def _async_schedule(self) -> None:
@@ -120,10 +149,11 @@ class ProflameReconciler:
             # Nothing to schedule against a radio that cannot transmit. The
             # state listener above brings this back when the radio does.
             return
+        if not self._may_reassert:
+            return
 
         deadline = self._async_deadline()
-        now = dt_util.utcnow()
-        if deadline is None or deadline <= now:
+        if deadline <= dt_util.utcnow():
             self.hass.async_create_task(self._async_reconcile())
             return
         self._cancel_timer = async_track_point_in_utc_time(
@@ -136,7 +166,9 @@ class ProflameReconciler:
 
     async def _async_reconcile(self) -> None:
         """Re-assert the state, then arrange the next one either way."""
-        if self._running:
+        # Checked again here, not only when scheduling: a frame from the handset
+        # can light the fire between a task being created and it running.
+        if self._running or not self._may_reassert:
             return
         self._running = True
         try:

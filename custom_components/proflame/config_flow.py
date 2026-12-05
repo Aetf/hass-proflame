@@ -28,12 +28,14 @@ from .const import (
     CONF_KEY1,
     CONF_KEY2,
     CONF_RECEIVER,
+    CONF_RECONCILE_CONTINUOUS_PILOT,
     CONF_RECONCILE_INTERVAL,
     CONF_SERIAL1,
     CONF_SERIAL2,
     CONF_TEMPERATURE_SENSOR,
     CONF_TRANSMITTER,
     CONF_VERSION,
+    DEFAULT_RECONCILE_CONTINUOUS_PILOT,
     DEFAULT_RECONCILE_INTERVAL,
     DOMAIN,
     LEARN_TIMEOUT,
@@ -346,7 +348,10 @@ class ProflameOptionsFlow(OptionsFlow):
         """
         if user_input is not None:
             options: dict[str, Any] = {
-                CONF_RECONCILE_INTERVAL: int(user_input[CONF_RECONCILE_INTERVAL])
+                CONF_RECONCILE_INTERVAL: int(user_input[CONF_RECONCILE_INTERVAL]),
+                CONF_RECONCILE_CONTINUOUS_PILOT: bool(
+                    user_input[CONF_RECONCILE_CONTINUOUS_PILOT]
+                ),
             }
             if sensor := user_input.get(CONF_TEMPERATURE_SENSOR):
                 options[CONF_TEMPERATURE_SENSOR] = sensor
@@ -374,6 +379,10 @@ class ProflameOptionsFlow(OptionsFlow):
                                 mode=selector.NumberSelectorMode.BOX,
                             )
                         ),
+                        vol.Required(
+                            CONF_RECONCILE_CONTINUOUS_PILOT,
+                            default=DEFAULT_RECONCILE_CONTINUOUS_PILOT,
+                        ): selector.BooleanSelector(),  # pyright: ignore[reportUnknownMemberType]
                     }
                 ),
                 self.config_entry.options,

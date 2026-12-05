@@ -76,8 +76,7 @@ class ProflameLastSuccess(ProflameDiagnosticSensor):
         deadline runs from that failure instead. Read the later of the two.
 
         Unknown until something has been sent in this run of Home Assistant,
-        which is not a fault: a restart says nothing to the appliance, and that
-        gap is precisely what the reconciler closes.
+        which is not a fault: starting up says nothing to the appliance.
         """
         return self.device.last_success
 

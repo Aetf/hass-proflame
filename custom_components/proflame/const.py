@@ -31,9 +31,15 @@ AUTO_OFF_OPTIONS: dict[str, int] = {
 }
 
 #: How long the radio may stay quiet before the believed state is transmitted
-#: again, in minutes. Zero disables it. Fifteen minutes is roughly a hundred
-#: extra transmissions a day — negligible air time, and short enough that a
-#: fireplace which has drifted out of step is corrected within one visit to the
-#: room rather than one evening.
+#: again, in minutes. Zero, the default, disables it: re-sending is something a
+#: user opts into once they have decided an unattended transmitter on a gas
+#: appliance is what they want.
 CONF_RECONCILE_INTERVAL = "reconcile_interval"
-DEFAULT_RECONCILE_INTERVAL = 15
+DEFAULT_RECONCILE_INTERVAL = 0
+
+#: Whether re-sending also covers an appliance believed to be on a continuous
+#: (standing) pilot. Off by default: an "off" frame that says continuous pilot
+#: asks the appliance to keep a pilot flame burning, and a stale belief there
+#: asks for gas to burn that somebody may have turned off.
+CONF_RECONCILE_CONTINUOUS_PILOT = "reconcile_continuous_pilot"
+DEFAULT_RECONCILE_CONTINUOUS_PILOT = False

@@ -49,8 +49,9 @@ be wrong for every other remote.
 Afterward:
 
 - **Options**: the temperature sensor (adding one creates the thermostat;
-  removing it removes the thermostat) and the state re-send interval
-  (0 disables).
+  removing it removes the thermostat), and the opt-in state re-send: its
+  interval (0, the default, disables it) and whether it also covers a
+  continuous pilot.
 - **Reconfigure**: the transmitter, the receiver and the band — separate from
   options because they change how the appliance is *reached*, and the radios
   may move without the handset changing. Leaving the receiver empty gives a
@@ -74,9 +75,10 @@ Afterward:
 ## Worth knowing before relying on it
 
 - **Commands are sent, not confirmed.** The appliance answers no questions,
-  so Home Assistant holds a belief and periodically re-asserts it (the
-  re-send interval). The diagnostic sensors say when the radio last managed
-  to speak, and when it last failed.
+  so Home Assistant holds a belief. If you opt in, it re-sends that belief
+  after a quiet interval, but only for a fire that is off: the re-send never
+  lights the fire, and never runs at startup. The diagnostic sensors say when the
+  radio last managed to speak, and when it last failed.
 - **The handset keeps working.** Home Assistant decodes what the receiver
   hears and follows it. The reverse is impossible — the handset has no
   receiver — so after a command from Home Assistant the handset is stale

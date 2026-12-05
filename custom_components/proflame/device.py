@@ -94,8 +94,7 @@ class ProflameDevice:
         self.auto_off_at: datetime | None = None
         #: The last transmission the radio accepted, the last that it did not,
         #: and how many have failed. Deliberately not persisted: after a restart
-        #: nothing has been said to the appliance yet, which is exactly the
-        #: state the reconciler exists to repair.
+        #: nothing has been said to the appliance yet.
         self.last_success: datetime | None = None
         self.last_failure: datetime | None = None
         self.last_error: str | None = None
@@ -217,13 +216,8 @@ class ProflameDevice:
         receiver outage, a mains cut — and it cannot be asked. Saying it again
         is the only way to close a gap that has already opened.
 
-        Re-asserting is not symmetric, and that asymmetry is the reason this is
-        defensible. `power = off` can only ever extinguish, and the error it
-        corrects is a fire burning that Home Assistant believes is out.
-        `power = on` can relight a gas appliance somebody deliberately put out,
-        if the belief has gone stale. What bounds that is the receiver: a
-        transmitter that can reconcile is also listening, so a stale belief
-        needs a radio in range of the fireplace but not of the handset. See
+        Verbatim, whatever is believed. Which beliefs are safe to say again
+        unprompted is the reconciler's decision, not this method's. See
         docs/STATE.md.
         """
         _LOGGER.info("reconciling: re-asserting %s", self.state)
@@ -255,8 +249,8 @@ class ProflameDevice:
         By default, and not unconditionally, because the reconciler has to be
         able to say the believed state verbatim. Clearing the bit there would
         make re-asserting a belief change it — the handset's own thermostat
-        mode, faithfully followed off the air, would be switched off a quarter
-        of an hour later by something whose whole purpose is to change nothing.
+        mode, faithfully followed off the air, would be switched off an
+        interval later by something whose whole purpose is to change nothing.
         """
         target = self.state.evolve(**{"thermostat": False, **changes})
         command = ProflameCommand(self.remote, target, frequency=self.frequency)

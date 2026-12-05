@@ -21,11 +21,13 @@ from .const import (
     CONF_KEY1,
     CONF_KEY2,
     CONF_RECEIVER,
+    CONF_RECONCILE_CONTINUOUS_PILOT,
     CONF_RECONCILE_INTERVAL,
     CONF_SERIAL1,
     CONF_SERIAL2,
     CONF_TRANSMITTER,
     CONF_VERSION,
+    DEFAULT_RECONCILE_CONTINUOUS_PILOT,
     DEFAULT_RECONCILE_INTERVAL,
     DOMAIN,
 )
@@ -102,6 +104,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> 
             minutes=entry.options.get(
                 CONF_RECONCILE_INTERVAL, DEFAULT_RECONCILE_INTERVAL
             )
+        ),
+        continuous_pilot=entry.options.get(
+            CONF_RECONCILE_CONTINUOUS_PILOT, DEFAULT_RECONCILE_CONTINUOUS_PILOT
         ),
     )
     entry.async_on_unload(reconciler.async_start())

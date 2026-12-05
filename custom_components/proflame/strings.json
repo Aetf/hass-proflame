@@ -110,13 +110,15 @@
     "step": {
       "init": {
         "title": "Fireplace settings",
-        "description": "Pick a temperature sensor and this fireplace gains a thermostat that regulates the flame from it. Leave it empty for no thermostat.\n\nThe thermostat only decides how hot; it does not decide whether the fire should be lit at all. Conditions like nobody being home belong in an automation, which is where they can see the rest of the house.\n\nThe fireplace cannot be asked what state it is in, so Home Assistant re-sends the state it believes whenever the radio has been quiet for the interval below. That is what corrects a command the appliance missed, or a handset press heard by nobody. Set it to 0 to never re-send.",
+        "description": "Pick a temperature sensor and this fireplace gains a thermostat that regulates the flame from it. Leave it empty for no thermostat.\n\nThe thermostat only decides how hot; it does not decide whether the fire should be lit at all. Conditions like nobody being home belong in an automation, which is where they can see the rest of the house.\n\nThe fireplace cannot be asked what state it is in. If you want, Home Assistant can re-send the state it believes whenever the radio has been quiet for the interval below, which corrects a command the appliance missed or a handset press heard by nobody. It only ever re-sends a fire that is off, never one that is lit, and never at startup. 0, the default, never re-sends.",
         "data": {
           "temperature_sensor": "Temperature sensor",
-          "reconcile_interval": "Re-send the state after"
+          "reconcile_interval": "Re-send the state after",
+          "reconcile_continuous_pilot": "Re-send with a continuous pilot"
         },
         "data_description": {
-          "reconcile_interval": "Minutes of radio silence before the believed state is transmitted again."
+          "reconcile_interval": "Minutes of radio silence before an extinguished fire is told it is off again. 0 never re-sends.",
+          "reconcile_continuous_pilot": "Also re-send while the pilot is believed to be continuous. Off by default: that re-send asks the appliance to keep a pilot flame burning, which somebody may have turned off since."
         }
       }
     }
