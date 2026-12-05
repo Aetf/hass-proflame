@@ -43,6 +43,11 @@ _LOGGER = logging.getLogger(__name__)
 
 type FrameHandler = Callable[[list[int]], None]
 
+
+def _log_heard(entry: ConfigEntry, timings: list[int]) -> None:
+    """Record a burst verbatim: enough to replay it through ``decode_burst``."""
+    _LOGGER.debug("%s heard %d timings (signed µs): %s", entry.title, len(timings), timings)
+
 #: Dispatcher signal the hackrf_proxy integration re-broadcasts frames on,
 #: formatted with its config entry id. A cross-repository contract kept as a
 #: literal on purpose: hass-hackrf-proxy declares the same string, and
@@ -101,7 +106,9 @@ class HackrfProxySource(FrameSource):
 
         @callback
         def on_frame(frame: dict[str, Any]) -> None:
-            handler(list(frame.get("timings", [])))
+            timings = list(frame.get("timings", []))
+            _log_heard(self.entry, timings)
+            handler(timings)
 
         return async_dispatcher_connect(
             self.hass, SIGNAL_RX_FRAME.format(self.entry.entry_id), on_frame
@@ -165,8 +172,9 @@ class EsphomeSource(FrameSource):
             entry_data: RuntimeEntryData = entry.runtime_data
             if (event.device_id, event.key) in entry_data.info.get(InfraredInfo, {}):
                 return
-            _LOGGER.debug("%s heard %d timings", entry.title, len(event.timings))
-            handler(list(event.timings))
+            timings = list(event.timings)
+            _log_heard(entry, timings)
+            handler(timings)
 
         @callback
         def on_device_update() -> None:
