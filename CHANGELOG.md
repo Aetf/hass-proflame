@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/Aetf/hass-proflame/compare/v0.4.1...v0.5.0) (2026-12-05)
+
+
+### Features
+
+* log every burst a receiver hears, timings and all ([5ad9e30](https://github.com/Aetf/hass-proflame/commit/5ad9e30e32b684299da7052e53ba2a8bd5c75227))
+* log every point where a reception can go missing ([a88eee5](https://github.com/Aetf/hass-proflame/commit/a88eee512207d627e365915c286b20bee0f82e35))
+
 ## [0.4.1](https://github.com/Aetf/hass-proflame/compare/v0.4.0...v0.4.1) (2026-12-05)
 
 
