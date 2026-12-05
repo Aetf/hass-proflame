@@ -171,6 +171,7 @@ class EsphomeSource(FrameSource):
             # slips through is not a Proflame frame and fails to decode.
             entry_data: RuntimeEntryData = entry.runtime_data
             if (event.device_id, event.key) in entry_data.info.get(InfraredInfo, {}):
+                _LOGGER.debug("%s: set aside an infrared reception", entry.title)
                 return
             timings = list(event.timings)
             _log_heard(entry, timings)
@@ -181,9 +182,12 @@ class EsphomeSource(FrameSource):
             nonlocal unsub_receive
             entry_data: RuntimeEntryData = entry.runtime_data
             if not entry_data.available:
+                if unsub_receive is not None:
+                    _LOGGER.debug("%s is offline; listening again once it is back", entry.title)
                 unsub_receive = None
             elif unsub_receive is None:
                 unsub_receive = entry_data.client.subscribe_infrared_rf_receive(on_event)
+                _LOGGER.debug("listening to %s", entry.title)
 
         @callback
         def attach() -> None:

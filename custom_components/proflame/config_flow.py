@@ -9,6 +9,7 @@ hardcodes its author's would compute wrong checksums for anyone else's.
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.components.radio_frequency import ModulationType, async_get_transmitters
@@ -57,6 +58,8 @@ if TYPE_CHECKING:
     import probatio as vol
 else:
     import voluptuous as vol
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -233,8 +236,10 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
             if found.done():
                 return
             decoded = decode_burst(timings)
-            if decoded:
-                found.set_result(decoded[0].remote)
+            if not decoded:
+                _LOGGER.debug("learning: heard a burst with no Proflame frame in it")
+                return
+            found.set_result(decoded[0].remote)
 
         unsubscribe = source.async_subscribe(handle_frame)
         try:

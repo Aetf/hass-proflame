@@ -167,6 +167,11 @@ class ProflameDevice:
                     self.remote.serial1,
                     self.remote.serial2,
                 ):
+                    _LOGGER.debug(
+                        "ignoring handset %02x%02x, not the one this fireplace learned",
+                        decoded.remote.serial1,
+                        decoded.remote.serial2,
+                    )
                     continue
                 if decoded.state == self.state:
                     continue

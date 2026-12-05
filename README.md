@@ -94,6 +94,17 @@ Afterward:
   [docs/DESIGN.md](docs/DESIGN.md), and the integration's full state machine
   in [docs/STATE.md](docs/STATE.md).
 
+## Troubleshooting
+
+Turn on debug logging from the integration's page (Settings → Devices &
+services → SIT Proflame Fireplace → Enable debug logging), press a button
+on the handset, then turn it off again to download the log. It holds every
+burst a receiver handed over, in full, as signed microseconds (positive is
+carrier on), along with what came of it: when listening started or
+stopped, bursts with no Proflame frame in them, frames from another
+handset, and each state followed. That is enough to reproduce a reception
+problem without any other tool, so attach it when reporting one.
+
 ## Roadmap
 
 - **Receiving is currently non-standard, and will move when upstream does.**
