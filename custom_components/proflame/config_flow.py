@@ -40,7 +40,7 @@ from .const import (
     DOMAIN,
     LEARN_TIMEOUT,
 )
-from .protocol import CE_FREQUENCY, FCC_FREQUENCY, Remote, decode_frame
+from .protocol import CE_FREQUENCY, FCC_FREQUENCY, Remote, decode_burst
 from .receiver import (
     FrameSource,
     async_get_source,
@@ -232,9 +232,9 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
         def handle_frame(timings: list[int]) -> None:
             if found.done():
                 return
-            decoded = decode_frame(timings)
-            if decoded is not None:
-                found.set_result(decoded.remote)
+            decoded = decode_burst(timings)
+            if decoded:
+                found.set_result(decoded[0].remote)
 
         unsubscribe = source.async_subscribe(handle_frame)
         try:

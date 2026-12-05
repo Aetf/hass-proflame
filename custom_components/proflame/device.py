@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .protocol import ProflameCommand, Remote, State, decode_frame
+from .protocol import ProflameCommand, Remote, State, decode_burst
 from .receiver import FrameSource
 
 _LOGGER = logging.getLogger(__name__)
@@ -157,26 +157,27 @@ class ProflameDevice:
 
         @callback
         def handle_frame(timings: list[int]) -> None:
-            decoded = decode_frame(timings)
-            if decoded is None:
-                _LOGGER.debug("heard a frame that is not Proflame")
+            frames = decode_burst(timings)
+            if not frames:
+                _LOGGER.debug("heard a burst with no Proflame frame in it")
                 return
-            # Somebody else's fireplace on the same band is not ours to follow.
-            if (decoded.remote.serial1, decoded.remote.serial2) != (
-                self.remote.serial1,
-                self.remote.serial2,
-            ):
-                return
-            if decoded.state == self.state:
-                return
-            _LOGGER.debug("following the handset: %s", decoded.state)
-            # Persisted like any other change. What the handset tells us is
-            # every bit as much the believed state as what we sent ourselves,
-            # and forgetting it across a restart would leave the next command
-            # built on a stale belief.
-            self.hass.async_create_task(
-                self._async_adopt(decoded.state, Origin.HANDSET)
-            )
+            for decoded in frames:
+                # Somebody else's fireplace on the same band is not ours to follow.
+                if (decoded.remote.serial1, decoded.remote.serial2) != (
+                    self.remote.serial1,
+                    self.remote.serial2,
+                ):
+                    continue
+                if decoded.state == self.state:
+                    continue
+                _LOGGER.debug("following the handset: %s", decoded.state)
+                # Persisted like any other change. What the handset tells us is
+                # every bit as much the believed state as what we sent ourselves,
+                # and forgetting it across a restart would leave the next command
+                # built on a stale belief.
+                self.hass.async_create_task(
+                    self._async_adopt(decoded.state, Origin.HANDSET)
+                )
 
         return source.async_subscribe(handle_frame)
 

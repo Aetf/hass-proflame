@@ -22,7 +22,7 @@ from proflame import (
     DecodedFrame,
     Remote,
     State,
-    decode_frame,
+    decode_burst,
     encode_timings,
 )
 
@@ -35,7 +35,7 @@ __all__ = [
     "ProflameCommand",
     "Remote",
     "State",
-    "decode_frame",
+    "decode_burst",
 ]
 
 

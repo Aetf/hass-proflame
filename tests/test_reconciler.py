@@ -8,7 +8,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from proflame import Remote, State, encode_timings
+from proflame import INTER_FRAME_GAP_US, Remote, State, encode_timings
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -18,8 +18,8 @@ from custom_components.proflame.const import (
     DEFAULT_RECONCILE_CONTINUOUS_PILOT,
     DEFAULT_RECONCILE_INTERVAL,
 )
-from custom_components.proflame.device import Origin, ProflameDevice
-from custom_components.proflame.protocol import FCC_FREQUENCY
+from custom_components.proflame.device import Change, Origin, ProflameDevice
+from custom_components.proflame.protocol import DEFAULT_REPEATS, FCC_FREQUENCY
 from custom_components.proflame.receiver import SIGNAL_RX_FRAME, async_source_for_entry
 from custom_components.proflame.reconciler import ProflameReconciler
 
@@ -144,6 +144,30 @@ async def test_a_handset_lighting_the_fire_stops_a_pending_re_assertion(
     stop_listening()
 
     assert states_sent(sent) == []
+
+
+async def test_a_whole_transmission_in_one_burst_is_followed_once(
+    hass: HomeAssistant,
+    start: Callable[..., ProflameDevice],
+) -> None:
+    """A receiver whose idle outlasts the gap delivers every repeat at once."""
+    device = start(State(power=False))
+    changes: list[Change] = []
+    device.async_add_listener(changes.append)
+    radio = MockConfigEntry(domain="hackrf_proxy", title="sdr")
+    radio.add_to_hass(hass)
+    source = async_source_for_entry(hass, radio.entry_id)
+    assert source is not None
+    stop_listening = device.async_start_listening(source)
+
+    lit = State(power=True, flame=3)
+    burst = (encode_timings(HANDSET, lit) + [-INTER_FRAME_GAP_US]) * DEFAULT_REPEATS
+    async_dispatcher_send(hass, SIGNAL_RX_FRAME.format(radio.entry_id), {"timings": burst})
+    await hass.async_block_till_done()
+    stop_listening()
+
+    assert device.state == lit
+    assert [(c.origin, c.current) for c in changes] == [(Origin.HANDSET, lit)]
 
 
 @pytest.mark.parametrize(
