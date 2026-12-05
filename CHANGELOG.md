@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/Aetf/hass-proflame/compare/v0.3.0...v0.4.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* the state re-send is off by default (interval 0). Entries that saved an interval in their options keep it, and from now on re-send only an extinguished fire.
+
+### Features
+
+* replace SIT's brand images with original artwork ([e392159](https://github.com/Aetf/hass-proflame/commit/e392159439ffe90cf34c145aa95ce58648c0dbe8))
+
+
+### Bug Fixes
+
+* re-send only an extinguished fire, and only when opted in ([0b7e572](https://github.com/Aetf/hass-proflame/commit/0b7e5722dcfbbc877e366e5454a28be11df2cfd5))
+
 ## [0.3.0](https://github.com/Aetf/hass-proflame/compare/v0.2.0...v0.3.0) (2026-09-12)
 
 
