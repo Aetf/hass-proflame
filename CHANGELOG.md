@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/Aetf/hass-proflame/compare/v0.4.0...v0.4.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* hear the handset through receivers that merge repeats into one burst ([09e68eb](https://github.com/Aetf/hass-proflame/commit/09e68ebe0fb82c6ffc5a9434d5c6c6ff2f27821e))
+* map light brightness to the nearest of the six levels ([#17](https://github.com/Aetf/hass-proflame/issues/17)) ([d17f8b9](https://github.com/Aetf/hass-proflame/commit/d17f8b9606f1fa29f6cbb9a0f8ac1171eeedb45f))
+
 ## [0.4.0](https://github.com/Aetf/hass-proflame/compare/v0.3.0...v0.4.0) (2026-12-05)
 
 
