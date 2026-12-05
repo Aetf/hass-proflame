@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any, override
 
 from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util.color import brightness_to_value, value_to_brightness
 
 from . import ProflameConfigEntry
 from .device import Origin
 from .entity import ProflameEntity
 from .protocol import MAX_LEVEL
+
+#: The light's own scale. Level 0 is off, so the brightness range starts at 1.
+LEVEL_RANGE = (1, MAX_LEVEL)
 
 
 async def async_setup_entry(
@@ -29,7 +32,9 @@ class ProflameLight(ProflameEntity, LightEntity):
 
     Home Assistant's brightness is 1–255 and the appliance has six steps, so
     the two are mapped onto each other rather than pretending to a precision
-    the hardware does not have.
+    the hardware does not have. A brightness goes to the *nearest* level:
+    that way the brightness a level is reported as always leads back to that
+    level, and a percentage of k/6 lands on level k.
     """
 
     _attr_color_mode = ColorMode.BRIGHTNESS
@@ -52,13 +57,14 @@ class ProflameLight(ProflameEntity, LightEntity):
         level = self.device.state.light
         if level == 0:
             return None
-        return round(level * 255 / MAX_LEVEL)
+        return value_to_brightness(LEVEL_RANGE, level)
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Light it, at full brightness unless told otherwise."""
         if (brightness := kwargs.get(ATTR_BRIGHTNESS)) is not None:
-            level = max(1, min(MAX_LEVEL, math.ceil(brightness * MAX_LEVEL / 255)))
+            level = round(brightness_to_value(LEVEL_RANGE, brightness))
+            level = max(1, min(MAX_LEVEL, level))
         else:
             level = self.device.state.light or MAX_LEVEL
         await self.device.async_set(Origin.USER, light=level)
