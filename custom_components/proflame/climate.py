@@ -116,7 +116,7 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
     # room. The accent light does not, and has no place here — it is not
     # climate, and there is a light entity for it.
     _attr_fan_modes = [FAN_OFF, *(str(level) for level in range(1, MAX_LEVEL + 1))]
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS  # pyright: ignore[reportGeneralTypeIssues] -- native_ name from 2026.11; this one works until 2027.11
     _attr_min_temp = 5
     _attr_max_temp = 30
     _attr_target_temperature_step = 0.5
@@ -126,7 +126,7 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
         super().__init__(device, "thermostat")
         self._sensor = sensor
         self._attr_hvac_mode = HVACMode.OFF
-        self._attr_target_temperature = 20.0
+        self._attr_target_temperature = 20.0  # pyright: ignore[reportGeneralTypeIssues] -- native_ name from 2026.11; this one works until 2027.11
         self._last_command: Any = None
         #: Somebody else has the flame. The *mode* still says heat, because
         #: that is what was asked for and it has not been withdrawn; this is
@@ -134,7 +134,7 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
         self._suspended = False
         self._unregister: Any = None
 
-    @property
+    @property  # pyright: ignore[reportGeneralTypeIssues] -- native_ name from 2026.11; this one works until 2027.11
     @override
     def current_temperature(self) -> float | None:
         """Whatever the configured sensor says."""

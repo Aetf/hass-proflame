@@ -1,9 +1,5 @@
 """Shared fixtures."""
 
-import pytest
+from tests.rf import mock_radio
 
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Load custom integrations in every test."""
-    return
+__all__ = ["mock_radio"]

@@ -20,10 +20,11 @@ pip-installs.
 - Home Assistant **2026.5 or later** (the `radio_frequency` platform).
 - A `radio_frequency` transmitter entity that can reach 315 MHz (FCC) or
   433.92 MHz (CE) — whichever variant your appliance uses.
-- For setup's listen step and for following the handset: a radio whose
-  integration also *receives* — hass-hackrf-proxy, or an ESPHome device with
-  a `radio_frequency` receiver. It need not be the radio that transmits (see
-  [Roadmap](#roadmap) for why receiving is non-standard today).
+- For setup's listen step and for following the handset: a radio that
+  *receives*. Any `radio_frequency` receiver entity that tunes to the band
+  will do (Home Assistant 2026.12 gives ESPHome devices one); radios without
+  one are reached as described under [Roadmap](#roadmap). It need not be the
+  radio that transmits.
 
 ## Installing
 
@@ -107,23 +108,20 @@ problem without any other tool, so attach it when reporting one.
 
 ## Roadmap
 
-- **Receiving is currently non-standard, and will move when upstream does.**
-  Home Assistant's `radio_frequency` platform is transmit-only so far; a
-  receiver platform is sketched upstream but does not exist yet. Until it
-  does, this integration reaches into each receiving integration's
-  internals through a channel private to it — for
-  [hass-hackrf-proxy](https://github.com/Aetf/hass-hackrf-proxy) the
-  dispatcher signal it re-broadcasts the daemon's frames on
-  (`hackrf_proxy_rx_frame_{entry_id}`), for ESPHome the native API's
-  receive event behind the esphome integration's runtime data. Every such
-  channel is one `FrameSource` implementation in
-  `custom_components/proflame/receiver.py`, the single place to retire when
-  a real receiver platform lands; the rest of the integration sees only
-  timings. Consequence today: the receiver picker lists the radios that
-  have such a channel *and* confirm they can hear (an ESPHome node is asked
-  for its entities, since Home Assistant files none of its RF receivers),
-  and a setup without one still controls the fireplace but goes deaf to the
-  handset.
+- **Receivers without an entity are reached through a legacy layer, to be
+  retired.** The receiver is a `radio_frequency` receiver entity, heard
+  through Home Assistant's own subscription. Home Assistant before 2026.11
+  has no such entities, ESPHome devices get theirs in 2026.12, and
+  [hass-hackrf-proxy](https://github.com/Aetf/hass-hackrf-proxy) before its
+  receiver entity has none; for those radios
+  `custom_components/proflame/receiver_legacy.py` reaches into the receiving
+  integration's internals instead — the dispatcher signal hass-hackrf-proxy
+  re-broadcasts the daemon's frames on (`hackrf_proxy_rx_frame_{entry_id}`),
+  or the native API's receive event behind the ESPHome integration's runtime
+  data. A radio that offers a receiver entity is listed only as that entity,
+  and a fireplace set up on a legacy receiver moves onto the radio's entity
+  by itself: at the first restart or reload after that entity appears. The
+  layer goes once the minimum Home Assistant is 2026.12.
 - **Upstreaming.** The intended path is the protocol encoder into Home
   Assistant's `rf-protocols` library first, then this integration into core
   once it meets the quality-scale bar.

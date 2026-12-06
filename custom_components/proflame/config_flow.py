@@ -106,7 +106,7 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_compatible_transmitters")
         # Setup learns the handset by listening, so a receiver is a must
         # here even though the fireplace can be driven without one.
-        if not await async_list_sources(self.hass):
+        if not await async_list_sources(self.hass, (FCC_FREQUENCY, CE_FREQUENCY)):
             return self.async_abort(reason="no_receivers")
 
         return self.async_show_form(
@@ -145,7 +145,7 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
         entity_entry = er.async_get(self.hass).async_get(self._transmitter)
         if entity_entry is None:
             return self.async_abort(reason="transmitter_unusable")
-        sources = await async_list_sources(self.hass)
+        sources = await async_list_sources(self.hass, (self._frequency,))
         own = (
             async_source_for_entry(self.hass, entity_entry.config_entry_id)
             if entity_entry.config_entry_id is not None
@@ -232,14 +232,14 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
         found: asyncio.Future[Remote] = asyncio.get_running_loop().create_future()
 
         @callback
-        def handle_frame(timings: list[int]) -> None:
-            if found.done():
-                return
+        def handle_frame(timings: list[int]) -> bool:
             decoded = decode_burst(timings)
             if not decoded:
                 _LOGGER.debug("learning: heard a burst with no Proflame frame in it")
-                return
-            found.set_result(decoded[0].remote)
+                return False
+            if not found.done():
+                found.set_result(decoded[0].remote)
+            return True
 
         unsubscribe = source.async_subscribe(handle_frame)
         try:
@@ -277,7 +277,7 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
             data.pop(CONF_RECEIVER, None)
             if receiver := user_input.get(CONF_RECEIVER):
                 data[CONF_RECEIVER] = receiver
-            return self.async_update_reload_and_abort(entry, data=data)
+            return self.async_update_reload_and_abort(entry, data=data)  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
 
         try:
             transmitters = async_get_transmitters(
@@ -287,7 +287,7 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="no_transmitters")
 
         current = er.async_get(self.hass).async_get(entry.data[CONF_TRANSMITTER])
-        sources = await async_list_sources(self.hass)
+        sources = await async_list_sources(self.hass, (FCC_FREQUENCY, CE_FREQUENCY))
         # The receiver in use stays on the list even while its radio is down,
         # so that changing the band does not silently drop it.
         configured = entry.data.get(CONF_RECEIVER)
@@ -328,7 +328,11 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
 def _receiver_selector(
     sources: list[FrameSource],
 ) -> selector.Selector[selector.SelectSelectorConfig]:
-    """A dropdown of the given radios."""
+    """A dropdown of the given radios.
+
+    A dropdown rather than an entity selector because legacy sources are not
+    entities. legacy: becomes an ``EntitySelector`` over the receivers.
+    """
     return selector.SelectSelector(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         selector.SelectSelectorConfig(
             options=[

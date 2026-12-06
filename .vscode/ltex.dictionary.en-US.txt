@@ -14,3 +14,4 @@ rtl_433
 smartfire
 YardStick
 HACS-Proflame2
+ESPHome

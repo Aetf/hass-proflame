@@ -18,7 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from proflame import Remote, State, encode_timings
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.proflame import async_migrate_entry
 from custom_components.proflame.const import (
@@ -33,7 +33,7 @@ from custom_components.proflame.const import (
     DOMAIN,
 )
 from custom_components.proflame.protocol import FCC_FREQUENCY
-from custom_components.proflame.receiver import SIGNAL_RX_FRAME
+from custom_components.proflame.receiver_legacy import SIGNAL_RX_FRAME
 
 #: A handset with the same shape as a real one, keys and all.
 HANDSET = Remote(serial1=0x21, serial2=0xDD, version=0x02, key1=0x3A, key2=0x9C)
