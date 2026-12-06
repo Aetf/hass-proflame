@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Aetf/hass-proflame/compare/v0.6.0...v0.7.0) (2026-12-06)
+
+
+### Features
+
+* fix missing-radio repair issues through reconfigure ([b612af2](https://github.com/Aetf/hass-proflame/commit/b612af28d2851eb13049ee69868bd780d3af0358))
+
 ## [0.6.0](https://github.com/Aetf/hass-proflame/compare/v0.5.0...v0.6.0) (2026-12-06)
 
 
