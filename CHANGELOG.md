@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/Aetf/hass-proflame/compare/v0.5.0...v0.6.0) (2026-12-06)
+
+
+### Features
+
+* listen through radio_frequency receiver entities ([ed6e318](https://github.com/Aetf/hass-proflame/commit/ed6e31887a2bc1b69deaa57c1677a8dbba024d18))
+* raise a repair issue when a configured radio is gone ([614202d](https://github.com/Aetf/hass-proflame/commit/614202df3fa52618e11e8282c8ca9698441b3955))
+
 ## [0.5.0](https://github.com/Aetf/hass-proflame/compare/v0.4.1...v0.5.0) (2026-12-05)
 
 
