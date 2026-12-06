@@ -122,5 +122,15 @@
         }
       }
     }
+  },
+  "issues": {
+    "transmitter_missing": {
+      "title": "{title} has no transmitter",
+      "description": "The transmitter chosen for {title} is no longer set up, so Home Assistant cannot control the fireplace and the integration stays unloaded.\n\nTo fix this, open the integration and choose **Reconfigure**, then pick a transmitter."
+    },
+    "receiver_missing": {
+      "title": "{title} no longer follows its handset",
+      "description": "The receiver chosen for {title} is no longer set up, so Home Assistant doesn't notice when the handset is used. Commands from Home Assistant still reach the fireplace.\n\nTo fix this, open the integration and choose **Reconfigure**, then pick another receiver, or leave the receiver empty to control the fireplace without following the handset."
+    }
   }
 }

@@ -13,8 +13,9 @@ from datetime import timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 
 from .const import (
     CONF_FREQUENCY,
@@ -40,6 +41,9 @@ _LOGGER = logging.getLogger(__name__)
 
 type ProflameConfigEntry = ConfigEntry[ProflameDevice]
 
+ISSUE_TRANSMITTER_MISSING = "transmitter_missing"
+ISSUE_RECEIVER_MISSING = "receiver_missing"
+
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.CLIMATE,
@@ -54,12 +58,16 @@ PLATFORMS: list[Platform] = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> bool:
     """Set up a fireplace from a config entry."""
+    # Issues survive restarts; each setup decides afresh which still apply.
+    _async_clear_issues(hass, entry)
     registry = er.async_get(hass)
     entity_entry = registry.async_get(entry.data[CONF_TRANSMITTER])
     if entity_entry is None:
         # Stored as a registry id so that renaming the transmitter does not
-        # break the link; if it has been deleted there is nothing to send with.
-        raise ConfigEntryNotReady("the configured transmitter no longer exists")
+        # break the link. A deleted one does not come back under the same id,
+        # so retrying is pointless: the entry waits for a reconfigure.
+        _async_create_issue(hass, entry, ISSUE_TRANSMITTER_MISSING, ir.IssueSeverity.ERROR)
+        raise ConfigEntryError("the configured transmitter no longer exists")
 
     _async_remove_stale_entities(hass, entry)
 
@@ -100,6 +108,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> 
                 "the configured receiver %s no longer exists; the handset is not followed",
                 receiver,
             )
+            _async_create_issue(hass, entry, ISSUE_RECEIVER_MISSING, ir.IssueSeverity.WARNING)
         else:
             entry.async_on_unload(device.async_start_listening(source))
 
@@ -145,6 +154,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -
     return True
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> None:
+    """Drop the entry's repair issues along with it."""
+    _async_clear_issues(hass, entry)
+
+
 async def _async_reload(hass: HomeAssistant, entry: ProflameConfigEntry) -> None:
     """Reload after options change: the thermostat exists only when a
     temperature source does, so adding one has to create it."""
@@ -152,7 +166,8 @@ async def _async_reload(hass: HomeAssistant, entry: ProflameConfigEntry) -> None
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> bool:
-    """Unload a config entry."""
+    """Unload a config entry, and the issues it raised."""
+    _async_clear_issues(hass, entry)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
@@ -169,3 +184,29 @@ def _async_remove_stale_entities(hass: HomeAssistant, entry: ProflameConfigEntry
         unique_id = f"{entry.entry_id}_{key}"
         if (entity_id := registry.async_get_entity_id(domain, DOMAIN, unique_id)) is not None:
             registry.async_remove(entity_id)
+
+
+def _issue_id(entry: ProflameConfigEntry, kind: str) -> str:
+    return f"{kind}_{entry.entry_id}"
+
+
+@callback
+def _async_create_issue(
+    hass: HomeAssistant, entry: ProflameConfigEntry, kind: str, severity: ir.IssueSeverity
+) -> None:
+    """Raise a repair issue of ``kind`` (also its translation key) for the entry."""
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        _issue_id(entry, kind),
+        is_fixable=False,
+        severity=severity,
+        translation_key=kind,
+        translation_placeholders={"title": entry.title},
+    )
+
+
+@callback
+def _async_clear_issues(hass: HomeAssistant, entry: ProflameConfigEntry) -> None:
+    for kind in (ISSUE_TRANSMITTER_MISSING, ISSUE_RECEIVER_MISSING):
+        ir.async_delete_issue(hass, DOMAIN, _issue_id(entry, kind))

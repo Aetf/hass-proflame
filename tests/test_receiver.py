@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from awesomeversion import AwesomeVersion
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from proflame import Remote, State, encode_timings
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -235,6 +237,59 @@ async def test_setup_moves_a_legacy_receiver_onto_its_entity(hass: HomeAssistant
 
     assert entry.data[CONF_RECEIVER] == rx.id
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def fireplace_entry(transmitter: str, receiver: str) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        minor_version=2,
+        unique_id="21dd",
+        data={
+            CONF_TRANSMITTER: transmitter,
+            CONF_RECEIVER: receiver,
+            CONF_FREQUENCY: FCC_FREQUENCY,
+            CONF_SERIAL1: HANDSET.serial1,
+            CONF_SERIAL2: HANDSET.serial2,
+            CONF_VERSION: HANDSET.version,
+            CONF_KEY1: HANDSET.key1,
+            CONF_KEY2: HANDSET.key2,
+        },
+    )
+
+
+async def test_a_missing_receiver_is_a_repair_issue_while_loaded(hass: HomeAssistant) -> None:
+    """Setup still succeeds, since commands still go out."""
+    sdr = MockConfigEntry(domain="hackrf_proxy", title="sdr")
+    sdr.add_to_hass(hass)
+    transmitter = er.async_get(hass).async_get_or_create(  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
+        "radio_frequency", "hackrf_proxy", "tx", config_entry=sdr
+    )
+    hass.states.async_set(transmitter.entity_id, "idle")
+    entry = fireplace_entry(transmitter.id, "0123456789abcdef0123456789abcdef")
+    entry.add_to_hass(hass)
+    issue_id = f"receiver_missing_{entry.entry_id}"
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_a_missing_transmitter_fails_setup_with_a_repair_issue(
+    hass: HomeAssistant,
+) -> None:
+    entry = fireplace_entry("0123456789abcdef0123456789abcdef", "unused")
+    entry.add_to_hass(hass)
+    issue_id = f"transmitter_missing_{entry.entry_id}"
+
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
 
 
 def test_compatibility_layers_go_once_the_minimum_reaches_2026_12() -> None:
