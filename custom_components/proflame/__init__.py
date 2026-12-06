@@ -28,6 +28,7 @@ from .const import (
     CONF_SERIAL2,
     CONF_TRANSMITTER,
     CONF_VERSION,
+    DATA_ENTRY_ID,
     DEFAULT_RECONCILE_CONTINUOUS_PILOT,
     DEFAULT_RECONCILE_INTERVAL,
     DOMAIN,
@@ -194,12 +195,16 @@ def _issue_id(entry: ProflameConfigEntry, kind: str) -> str:
 def _async_create_issue(
     hass: HomeAssistant, entry: ProflameConfigEntry, kind: str, severity: ir.IssueSeverity
 ) -> None:
-    """Raise a repair issue of ``kind`` (also its translation key) for the entry."""
+    """Raise a repair issue of ``kind`` (also its translation key) for the entry.
+
+    Every kind is fixed by reconfiguring the entry, which its repair flow opens.
+    """
     ir.async_create_issue(
         hass,
         DOMAIN,
         _issue_id(entry, kind),
-        is_fixable=False,
+        is_fixable=True,
+        data={DATA_ENTRY_ID: entry.entry_id},
         severity=severity,
         translation_key=kind,
         translation_placeholders={"title": entry.title},

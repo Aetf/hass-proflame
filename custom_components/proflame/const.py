@@ -43,3 +43,6 @@ DEFAULT_RECONCILE_INTERVAL = 0
 #: asks for gas to burn that somebody may have turned off.
 CONF_RECONCILE_CONTINUOUS_PILOT = "reconcile_continuous_pilot"
 DEFAULT_RECONCILE_CONTINUOUS_PILOT = False
+
+#: Key in a repair issue's data naming the config entry its fix reconfigures.
+DATA_ENTRY_ID = "entry_id"
