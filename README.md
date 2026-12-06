@@ -97,6 +97,12 @@ Afterward:
 
 ## Troubleshooting
 
+When the transmitter or receiver a fireplace was set up with is gone — its
+entity deleted, its integration removed — Settings → Repairs says so, and
+**Reconfigure** picks another. Without a transmitter the fireplace stays
+unloaded; without a receiver it still obeys Home Assistant but no longer
+follows the handset.
+
 Turn on debug logging from the integration's page (Settings → Devices &
 services → SIT Proflame Fireplace → Enable debug logging), press a button
 on the handset, then turn it off again to download the log. It holds every
