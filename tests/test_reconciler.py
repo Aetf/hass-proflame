@@ -9,7 +9,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from proflame import INTER_FRAME_GAP_US, Remote, State, encode_timings
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
@@ -20,7 +20,8 @@ from custom_components.proflame.const import (
 )
 from custom_components.proflame.device import Change, Origin, ProflameDevice
 from custom_components.proflame.protocol import DEFAULT_REPEATS, FCC_FREQUENCY
-from custom_components.proflame.receiver import SIGNAL_RX_FRAME, async_source_for_entry
+from custom_components.proflame.receiver import async_source_for_entry
+from custom_components.proflame.receiver_legacy import SIGNAL_RX_FRAME
 from custom_components.proflame.reconciler import ProflameReconciler
 
 TRANSMITTER = "radio_frequency.sdr"

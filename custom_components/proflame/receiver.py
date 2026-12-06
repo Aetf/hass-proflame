@@ -1,24 +1,13 @@
-"""Where the frames a radio hears come from.
+"""Where the bursts a radio hears come from.
 
-Home Assistant's ``radio_frequency`` platform has transmitters only, so what a
-radio *receives* reaches us through a side channel private to the integration
-that owns the radio. Each such channel is one :class:`FrameSource`
-implementation, and a source is named by the config entry that owns the radio:
-``"<domain>:<config entry id>"``, which is what the config entry stores. The
-domain says which implementation applies, the entry id which radio.
+A receiver is a ``radio_frequency`` receiver entity. The config entry stores its
+entity registry id, as it does the transmitter's, and the bursts it hears
+arrive through ``radio_frequency.async_subscribe_receiver``.
 
-Every private contract with another integration's internals lives in this
-module, so that there is one place to retire when an upstream receiver
-platform exists:
-
-- ``hackrf_proxy``: the dispatcher signal :data:`SIGNAL_RX_FRAME`, formatted
-  with the config entry id, on which hass-hackrf-proxy re-broadcasts the
-  daemon's ``rx_frame`` payload verbatim: ``{"timings": [...]}``.
-- ``esphome``: the native API's ``InfraredRFReceiveEvent``, which a device
-  emits for every burst its ``radio_frequency`` receiver hears and
-  aioesphomeapi exposes as a subscription; reached through the esphome
-  integration's ``runtime_data``. The same event carries infrared
-  receptions, which are set aside.
+Radios that offer no receiver entity are reached through
+:mod:`.receiver_legacy` instead. Every line here that reaches into it is
+marked ``legacy:``; retiring that module means deleting those lines and
+narrowing :data:`FrameSource` to :class:`ReceiverEntitySource`.
 
 Timings are signed microseconds, positive for a mark and negative for a space,
 and handset following and remote learning see nothing but that list.
@@ -27,199 +16,122 @@ and handset following and remote learning see nothing but that list.
 from __future__ import annotations
 
 import logging
-from abc import ABC, abstractmethod
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, ClassVar
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.components import radio_frequency
+from homeassistant.components.radio_frequency import ModulationType
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
+
+from . import receiver_legacy  # legacy:
 
 if TYPE_CHECKING:
-    from aioesphomeapi import InfraredRFReceiveEvent
-    from homeassistant.components.esphome.entry_data import RuntimeEntryData
+    from homeassistant.components.radio_frequency import RadioFrequencyReceivedSignal
 
 _LOGGER = logging.getLogger(__name__)
 
-type FrameHandler = Callable[[list[int]], None]
+#: Takes one burst; answers whether it held a Proflame frame meant for this
+#: integration. A receiver entity counts a burst as heard only when one of its
+#: consumers recognises it.
+type FrameHandler = Callable[[list[int]], bool]
+
+#: The registry's ``original_device_class`` of a receiver entity.
+_RECEIVER_DEVICE_CLASS = "receiver"
+
+# legacy: Home Assistant releases before 2026.11 have no receiver entities.
+_HAS_RECEIVER_ENTITIES = hasattr(radio_frequency, "async_subscribe_receiver")
 
 
-def _log_heard(entry: ConfigEntry, timings: list[int]) -> None:
-    """Record a burst verbatim: enough to replay it through ``decode_burst``."""
-    _LOGGER.debug("%s heard %d timings (signed µs): %s", entry.title, len(timings), timings)
+class ReceiverEntitySource:
+    """A ``radio_frequency`` receiver entity."""
 
-#: Dispatcher signal the hackrf_proxy integration re-broadcasts frames on,
-#: formatted with its config entry id. A cross-repository contract kept as a
-#: literal on purpose: hass-hackrf-proxy declares the same string, and
-#: importing it would couple this integration to one particular transmitter.
-#: The learn-flow test pins the format.
-SIGNAL_RX_FRAME = "hackrf_proxy_rx_frame_{}"
-
-
-class FrameSource(ABC):
-    """The receive side of one radio, as seen through its own integration."""
-
-    #: The config entry domain whose radios this implementation listens through.
-    domain: ClassVar[str]
-
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        """Bind to the config entry that owns the radio."""
+    def __init__(self, hass: HomeAssistant, entity_entry: er.RegistryEntry) -> None:
+        """Bind to the receiver's registry entry."""
         self.hass = hass
-        self.entry = entry
+        self.entity_entry = entity_entry
 
     @property
     def id(self) -> str:
-        """The persisted name of this source, ``"<domain>:<config entry id>"``."""
-        return f"{self.domain}:{self.entry.entry_id}"
+        """The persisted name of this source: its entity registry id."""
+        return self.entity_entry.id
 
     @property
     def name(self) -> str:
         """What to call this source in a picker."""
-        return self.entry.title
+        state = self.hass.states.get(self.entity_entry.entity_id)
+        return state.name if state is not None else self.entity_entry.entity_id
 
-    @abstractmethod
     async def async_available(self) -> bool:
-        """Whether the radio can hear anything right now.
+        """Whether the entity exists and its radio is up."""
+        state = self.hass.states.get(self.entity_entry.entity_id)
+        return state is not None and state.state != STATE_UNAVAILABLE
 
-        Decides what the picker lists and preselects, so a source whose radio
-        cannot be asked (not loaded, offline) answers no rather than guessing.
+    @callback
+    def async_subscribe(self, handler: FrameHandler) -> CALLBACK_TYPE:
+        """Hand every burst the entity hears to ``handler``; returns the unsubscribe.
+
+        Subscribers live on the entity object, which the radio's integration
+        replaces on every reload and which may not exist yet, since nothing
+        orders this integration after the radio's. The subscription therefore
+        follows availability, as Home Assistant's own receiver consumers do:
+        made whenever the entity is available, let go whenever it is not —
+        a reload passes through unavailable on its way to the new object.
         """
-
-    @abstractmethod
-    @callback
-    def async_subscribe(self, handler: FrameHandler) -> CALLBACK_TYPE:
-        """Hand every frame the radio hears to ``handler``; returns the unsubscribe."""
-
-
-class HackrfProxySource(FrameSource):
-    """Frames from hass-hackrf-proxy, re-broadcast on a dispatcher signal."""
-
-    domain = "hackrf_proxy"
-
-    async def async_available(self) -> bool:
-        """Always: the daemon receives whenever it is not transmitting."""
-        return True
-
-    @callback
-    def async_subscribe(self, handler: FrameHandler) -> CALLBACK_TYPE:
-        """Connect to the signal keyed by the proxy's config entry."""
+        hass = self.hass
+        entity_id = self.entity_entry.entity_id
+        unsub_signal: CALLBACK_TYPE | None = None
 
         @callback
-        def on_frame(frame: dict[str, Any]) -> None:
-            timings = list(frame.get("timings", []))
-            _log_heard(self.entry, timings)
-            handler(timings)
-
-        return async_dispatcher_connect(
-            self.hass, SIGNAL_RX_FRAME.format(self.entry.entry_id), on_frame
-        )
-
-
-class EsphomeSource(FrameSource):
-    """Frames from an ESPHome device, off the native API's receive event.
-
-    Nothing orders this integration after esphome, so the device's entry may
-    not be loaded when the subscription is asked for, and it is unloaded and
-    set up again whenever the user reloads it. The subscription therefore
-    follows the entry's state: attached to the entry's runtime data when it
-    is loaded, let go when it stops being loaded. Within a loaded entry, a
-    native API subscription lives on one connection and dies with it, so it
-    is made again on every reconnect.
-    """
-
-    domain = "esphome"
-
-    async def async_available(self) -> bool:
-        """Ask the device whether it has a ``radio_frequency`` receiver.
-
-        Home Assistant's record of the device (``runtime_data.info``) files
-        only RF transmitters, so the device itself is asked for its entity
-        list — the same round trip the esphome integration makes on every
-        connect. It is paid only here, on the user-paced picker path.
-        """
-        # Deferred so the integration imports on installs without ESPHome.
-        from aioesphomeapi import RadioFrequencyCapability, RadioFrequencyInfo  # noqa: PLC0415
-
-        if self.entry.state is not ConfigEntryState.LOADED:
-            return False
-        entry_data: RuntimeEntryData = self.entry.runtime_data
-        if not entry_data.available:
-            return False
-        infos, _ = await entry_data.client.list_entities_services()
-        return any(
-            isinstance(info, RadioFrequencyInfo)
-            and info.capabilities & RadioFrequencyCapability.RECEIVER
-            for info in infos
-        )
-
-    @callback
-    def async_subscribe(self, handler: FrameHandler) -> CALLBACK_TYPE:
-        """Subscribe to receive events for as long as the device entry lives."""
-        # Deferred so the integration imports on installs without ESPHome.
-        from aioesphomeapi import InfraredInfo  # noqa: PLC0415
-
-        entry = self.entry
-        unsub_update: CALLBACK_TYPE | None = None
-        unsub_receive: CALLBACK_TYPE | None = None
-
-        @callback
-        def on_event(event: InfraredRFReceiveEvent) -> None:
-            # One event carries both infrared and RF receptions. Home
-            # Assistant keeps no record of RF receivers (its esphome platform
-            # files only the transmitters), so RF is recognised as "not one
-            # of the infrared entities", which it does keep. Whatever else
-            # slips through is not a Proflame frame and fails to decode.
-            entry_data: RuntimeEntryData = entry.runtime_data
-            if (event.device_id, event.key) in entry_data.info.get(InfraredInfo, {}):
-                _LOGGER.debug("%s: set aside an infrared reception", entry.title)
-                return
-            timings = list(event.timings)
-            _log_heard(entry, timings)
-            handler(timings)
-
-        @callback
-        def on_device_update() -> None:
-            nonlocal unsub_receive
-            entry_data: RuntimeEntryData = entry.runtime_data
-            if not entry_data.available:
-                if unsub_receive is not None:
-                    _LOGGER.debug("%s is offline; listening again once it is back", entry.title)
-                unsub_receive = None
-            elif unsub_receive is None:
-                unsub_receive = entry_data.client.subscribe_infrared_rf_receive(on_event)
-                _LOGGER.debug("listening to %s", entry.title)
+        def on_signal(signal: RadioFrequencyReceivedSignal) -> bool:
+            timings = list(signal.timings)
+            _LOGGER.debug(
+                "%s heard %d timings (signed µs): %s", entity_id, len(timings), timings
+            )
+            return handler(timings)
 
         @callback
         def attach() -> None:
-            nonlocal unsub_update
-            if unsub_update is not None:
-                return
-            entry_data: RuntimeEntryData = entry.runtime_data
-            unsub_update = entry_data.async_subscribe_device_updated(on_device_update)
-            on_device_update()
+            nonlocal unsub_signal
+            try:
+                unsub_signal = radio_frequency.async_subscribe_receiver(
+                    hass, entity_id, on_signal  # pyright: ignore[reportArgumentType] -- the answer is what home-assistant/core#196465 counts as recognition
+                )
+            except HomeAssistantError:
+                _LOGGER.debug("%s is not a loaded receiver; listening once it is", entity_id)
+            else:
+                _LOGGER.debug("listening to %s", entity_id)
 
         @callback
         def detach() -> None:
-            nonlocal unsub_update, unsub_receive
-            if unsub_update is not None:
-                unsub_update()
-                unsub_update = None
-            if unsub_receive is not None:
-                unsub_receive()
-                unsub_receive = None
+            nonlocal unsub_signal
+            if unsub_signal is not None:
+                unsub_signal()
+                unsub_signal = None
 
         @callback
-        def on_state_change() -> None:
-            if entry.state is ConfigEntryState.LOADED:
-                attach()
-            else:
+        def follow(state: State | None) -> None:
+            if state is None or state.state == STATE_UNAVAILABLE:
                 detach()
+            elif unsub_signal is None:
+                attach()
 
-        if entry.state is ConfigEntryState.LOADED:
-            attach()
-        else:
-            _LOGGER.debug("%s is not loaded; listening once it is", entry.title)
-        unsub_state = entry.async_on_state_change(on_state_change)
+        @callback
+        def on_state_change(event: Event[EventStateChangedData]) -> None:
+            follow(event.data["new_state"])
+
+        follow(hass.states.get(entity_id))
+        unsub_state = async_track_state_change_event(hass, entity_id, on_state_change)
 
         @callback
         def unsubscribe() -> None:
@@ -229,40 +141,98 @@ class EsphomeSource(FrameSource):
         return unsubscribe
 
 
-_IMPLEMENTATIONS: dict[str, type[FrameSource]] = {
-    HackrfProxySource.domain: HackrfProxySource,
-    EsphomeSource.domain: EsphomeSource,
-}
+# legacy: narrows to ReceiverEntitySource.
+type FrameSource = ReceiverEntitySource | receiver_legacy.LegacySource
 
 
-async def async_list_sources(hass: HomeAssistant) -> list[FrameSource]:
-    """Every source whose radio can hear right now, for the picker."""
-    candidates = [
-        _IMPLEMENTATIONS[entry.domain](hass, entry)
+@callback
+def _async_receiver_of(hass: HomeAssistant, config_entry_id: str) -> er.RegistryEntry | None:
+    """The receiver entity a config entry provides, loaded or not."""
+    registry = er.async_get(hass)
+    return next(
+        (
+            entity_entry
+            for entity_entry in er.async_entries_for_config_entry(registry, config_entry_id)
+            if entity_entry.domain == radio_frequency.DOMAIN
+            and entity_entry.original_device_class == _RECEIVER_DEVICE_CLASS
+        ),
+        None,
+    )
+
+
+async def async_list_sources(
+    hass: HomeAssistant, frequencies: Iterable[int]
+) -> list[FrameSource]:
+    """Every source that tunes to one of ``frequencies`` and can hear right now."""
+    registry = er.async_get(hass)
+    entries: dict[str, er.RegistryEntry] = {}
+    if _HAS_RECEIVER_ENTITIES:  # legacy: unconditional
+        for frequency in frequencies:
+            try:
+                entity_ids = radio_frequency.async_get_receivers(
+                    hass, frequency, ModulationType.OOK
+                )
+            except HomeAssistantError:
+                # The platform is not loaded, or nothing has a receiver.
+                break
+            for entity_id in entity_ids:
+                if (entity_entry := registry.async_get(entity_id)) is not None:
+                    entries.setdefault(entity_entry.id, entity_entry)
+    sources: list[FrameSource] = []
+    for entity_entry in entries.values():
+        source = ReceiverEntitySource(hass, entity_entry)
+        if await source.async_available():
+            sources.append(source)
+
+    # legacy: radios with a receiver entity are heard through it alone.
+    covered = {
+        entry.entry_id
         for entry in hass.config_entries.async_entries()
-        if entry.domain in _IMPLEMENTATIONS
-    ]
-    return [source for source in candidates if await source.async_available()]
+        if _async_receiver_of(hass, entry.entry_id) is not None
+    }
+    sources.extend(await receiver_legacy.async_list_sources(hass, exclude=covered))  # legacy:
+    return sources
 
 
 @callback
 def async_get_source(hass: HomeAssistant, source_id: str) -> FrameSource | None:
     """The source a persisted id names, or None if its radio is gone."""
-    domain, _, entry_id = source_id.partition(":")
-    entry = hass.config_entries.async_get_entry(entry_id)
-    if entry is None or entry.domain != domain:
+    if receiver_legacy.is_legacy_id(source_id):  # legacy:
+        return receiver_legacy.async_get_source(hass, source_id)  # legacy:
+    entity_entry = er.async_get(hass).async_get(source_id)
+    if (
+        entity_entry is None
+        or entity_entry.domain != radio_frequency.DOMAIN
+        or entity_entry.original_device_class != _RECEIVER_DEVICE_CLASS
+    ):
         return None
-    return _IMPLEMENTATIONS[domain](hass, entry)
+    return ReceiverEntitySource(hass, entity_entry)
 
 
 @callback
-def async_source_for_entry(hass: HomeAssistant, entry_id: str) -> FrameSource | None:
-    """The source a config entry offers, if its integration receives at all.
+def async_source_for_entry(hass: HomeAssistant, config_entry_id: str) -> FrameSource | None:
+    """The source a config entry offers, if its radio receives at all.
 
     The radio that transmits usually hears too, so the transmitter's own entry
     is the receiver to try first.
     """
-    entry = hass.config_entries.async_get_entry(entry_id)
-    if entry is None or entry.domain not in _IMPLEMENTATIONS:
-        return None
-    return _IMPLEMENTATIONS[entry.domain](hass, entry)
+    if (entity_entry := _async_receiver_of(hass, config_entry_id)) is not None:
+        return ReceiverEntitySource(hass, entity_entry)
+    return receiver_legacy.async_source_for_entry(hass, config_entry_id)  # legacy:
+
+
+@callback
+def async_upgrade_source_id(hass: HomeAssistant, source_id: str) -> str:  # legacy:
+    """The receiver entity that now stands for a legacy source, if there is one.
+
+    Checked on every setup rather than once in a migration: a radio's receiver
+    entity appears only after its own integration has loaded on a release that
+    has one, which need not precede the first setup of this integration there.
+    """
+    if not receiver_legacy.is_legacy_id(source_id):
+        return source_id
+    legacy = receiver_legacy.async_get_source(hass, source_id)
+    if legacy is None:
+        return source_id
+    entity_entry = _async_receiver_of(hass, legacy.entry.entry_id)
+    return entity_entry.id if entity_entry is not None else source_id

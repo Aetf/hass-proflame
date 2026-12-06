@@ -10,7 +10,7 @@ from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from proflame import Remote
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.proflame.const import (
     CONF_FREQUENCY,
@@ -41,7 +41,7 @@ async def light(hass: HomeAssistant, sent: AsyncMock) -> tuple[ProflameDevice, s
     """A set-up fireplace with a working transmitter, and its light's entity id."""
     transmitter_entry = MockConfigEntry(domain="hackrf_proxy", data={})
     transmitter_entry.add_to_hass(hass)
-    transmitter = er.async_get(hass).async_get_or_create(
+    transmitter = er.async_get(hass).async_get_or_create(  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
         "radio_frequency", "hackrf_proxy", "test-radio", config_entry=transmitter_entry
     )
     hass.states.async_set(transmitter.entity_id, "idle")

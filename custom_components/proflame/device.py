@@ -156,11 +156,12 @@ class ProflameDevice:
         """Follow the handset by watching what the receiver hears."""
 
         @callback
-        def handle_frame(timings: list[int]) -> None:
+        def handle_frame(timings: list[int]) -> bool:
             frames = decode_burst(timings)
             if not frames:
                 _LOGGER.debug("heard a burst with no Proflame frame in it")
-                return
+                return False
+            ours = False
             for decoded in frames:
                 # Somebody else's fireplace on the same band is not ours to follow.
                 if (decoded.remote.serial1, decoded.remote.serial2) != (
@@ -173,6 +174,7 @@ class ProflameDevice:
                         decoded.remote.serial2,
                     )
                     continue
+                ours = True
                 if decoded.state == self.state:
                     continue
                 _LOGGER.debug("following the handset: %s", decoded.state)
@@ -183,6 +185,7 @@ class ProflameDevice:
                 self.hass.async_create_task(
                     self._async_adopt(decoded.state, Origin.HANDSET)
                 )
+            return ours
 
         return source.async_subscribe(handle_frame)
 

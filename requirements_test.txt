@@ -1,4 +1,4 @@
-pytest-homeassistant-custom-component
+pytest-homeassistant[radio-frequency]
 rf_protocols
 proflame
 basedpyright

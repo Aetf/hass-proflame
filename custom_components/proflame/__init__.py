@@ -33,7 +33,7 @@ from .const import (
 )
 from .device import ProflameDevice
 from .protocol import FCC_FREQUENCY, Remote
-from .receiver import async_get_source, async_source_for_entry
+from .receiver import async_get_source, async_source_for_entry, async_upgrade_source_id
 from .reconciler import ProflameReconciler
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,6 +82,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> 
     # refusing to set up over: commands still go out, the fireplace is
     # merely deaf to the handset, and the log says so.
     if (receiver := entry.data.get(CONF_RECEIVER)) is not None:
+        # legacy: once the radio offers a receiver entity, listen through it.
+        if (upgraded := async_upgrade_source_id(hass, receiver)) != receiver:
+            entity_entry = er.async_get(hass).async_get(upgraded)
+            _LOGGER.info(
+                "the radio behind %s now has a receiver entity, %s; listening through it",
+                receiver,
+                entity_entry.entity_id if entity_entry is not None else upgraded,
+            )
+            hass.config_entries.async_update_entry(  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
+                entry, data={**entry.data, CONF_RECEIVER: upgraded}
+            )
+            receiver = upgraded
         source = async_get_source(hass, receiver)
         if source is None:
             _LOGGER.warning(
@@ -129,7 +141,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -
             source = async_source_for_entry(hass, entity_entry.config_entry_id)
             if source is not None:
                 data[CONF_RECEIVER] = source.id
-        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)
+        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
     return True
 
 
