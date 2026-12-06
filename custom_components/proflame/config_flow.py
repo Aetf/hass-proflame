@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, override
+from typing import Any, override
 
+import probatio as vol
 from homeassistant.components.radio_frequency import ModulationType, async_get_transmitters
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -48,16 +49,6 @@ from .receiver import (
     async_list_sources,
     async_source_for_entry,
 )
-
-if TYPE_CHECKING:
-    # Home Assistant 2026.9 replaced voluptuous with probatio and aliases
-    # `voluptuous` to it at runtime, so the schemas built here are probatio's.
-    # Imported by name for the type checker only, because earlier releases
-    # still within this integration's minimum have no probatio. Once the
-    # minimum reaches 2026.9 this becomes a plain `import probatio as vol`.
-    import probatio as vol
-else:
-    import voluptuous as vol
 
 _LOGGER = logging.getLogger(__name__)
 

@@ -126,11 +126,33 @@
   "issues": {
     "transmitter_missing": {
       "title": "{title} has no transmitter",
-      "description": "The transmitter chosen for {title} is no longer set up, so Home Assistant cannot control the fireplace and the integration stays unloaded.\n\nTo fix this, open the integration and choose **Reconfigure**, then pick a transmitter."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{title} has no transmitter",
+            "description": "The transmitter chosen for {title} is no longer set up, so Home Assistant cannot control the fireplace and the integration stays unloaded.\n\nSubmit to pick a transmitter in **Reconfigure**."
+          }
+        },
+        "abort": {
+          "reconfigure_started": "Continuing in Reconfigure.",
+          "no_transmitters": "No radio frequency transmitters are set up. Add one first, such as HackRF Proxy."
+        }
+      }
     },
     "receiver_missing": {
       "title": "{title} no longer follows its handset",
-      "description": "The receiver chosen for {title} is no longer set up, so Home Assistant doesn't notice when the handset is used. Commands from Home Assistant still reach the fireplace.\n\nTo fix this, open the integration and choose **Reconfigure**, then pick another receiver, or leave the receiver empty to control the fireplace without following the handset."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{title} no longer follows its handset",
+            "description": "The receiver chosen for {title} is no longer set up, so Home Assistant doesn't notice when the handset is used. Commands from Home Assistant still reach the fireplace.\n\nSubmit to open **Reconfigure**, then pick another receiver, or leave the receiver empty to control the fireplace without following the handset."
+          }
+        },
+        "abort": {
+          "reconfigure_started": "Continuing in Reconfigure.",
+          "no_transmitters": "No radio frequency transmitters are set up. Add one first, such as HackRF Proxy."
+        }
+      }
     }
   }
 }

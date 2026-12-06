@@ -17,7 +17,7 @@ pip-installs.
 
 ## Requirements
 
-- Home Assistant **2026.5 or later** (the `radio_frequency` platform).
+- Home Assistant **2026.9 or later**.
 - A `radio_frequency` transmitter entity that can reach 315 MHz (FCC) or
   433.92 MHz (CE) — whichever variant your appliance uses.
 - For setup's listen step and for following the handset: a radio that
