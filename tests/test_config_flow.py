@@ -4,14 +4,12 @@
 # and the flow manager's generics leave async_configure partially unknown.
 # pyright: reportTypedDictNotRequiredAccess=false, reportUnknownMemberType=false
 
-from collections.abc import Callable, Iterator
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
-from aioesphomeapi import InfraredRFReceiveEvent, RadioFrequencyCapability, RadioFrequencyInfo
-from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -33,7 +31,9 @@ from custom_components.proflame.const import (
     DOMAIN,
 )
 from custom_components.proflame.protocol import FCC_FREQUENCY
+from custom_components.proflame.receiver import ReceiverEntitySource, async_source_for_entry
 from custom_components.proflame.receiver_legacy import SIGNAL_RX_FRAME
+from tests.rf import MockRadio, Radio
 
 #: A handset with the same shape as a real one, keys and all.
 HANDSET = Remote(serial1=0x21, serial2=0xDD, version=0x02, key1=0x3A, key2=0x9C)
@@ -60,49 +60,11 @@ def owner_of(transmitter: er.RegistryEntry) -> str:
     return transmitter.config_entry_id
 
 
-def esphome_node(hass: HomeAssistant, capabilities: int) -> tuple[MockConfigEntry, MagicMock]:
-    """An esphome entry that looks loaded, whose device reports one RF entity."""
-    entry = MockConfigEntry(domain="esphome", title="node")
-    entry.add_to_hass(hass)
-    client = MagicMock()
-    client.subscribe_infrared_rf_receive.return_value = lambda: None
-    client.list_entities_services = AsyncMock(
-        return_value=(
-            [RadioFrequencyInfo.from_dict({"key": 7, "capabilities": capabilities})],
-            [],
-        )
-    )
-    entry.runtime_data = MagicMock(available=True, client=client, info={})
-    entry.runtime_data.async_subscribe_device_updated.return_value = lambda: None
-    entry.mock_state(hass, ConfigEntryState.LOADED)
-    return entry, client
-
-
-@pytest.fixture
-def esphome_radio(hass: HomeAssistant) -> Iterator[tuple[MockConfigEntry, MagicMock]]:
-    """An esphome node with an RF receiver, whose client records its subscriber.
-
-    Marked loaded only for the test's duration: the hass fixture's teardown
-    unloads loaded entries through the real integration, which is not
-    installed here.
-    """
-    entry, client = esphome_node(hass, RadioFrequencyCapability.RECEIVER)
-    try:
-        yield entry, client
-    finally:
-        entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
-
-
-@pytest.fixture
-def esphome_transmitter(hass: HomeAssistant) -> Iterator[er.RegistryEntry]:
-    """A transmitter on an esphome node that has no receiver."""
-    entry, _ = esphome_node(hass, RadioFrequencyCapability.TRANSMITTER)
-    try:
-        yield er.async_get(hass).async_get_or_create(
-            "radio_frequency", "esphome", "node-tx", config_entry=entry
-        )
-    finally:
-        entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+def receiver_of(hass: HomeAssistant, radio: Radio) -> str:
+    """The persisted id of a mock radio's receiver entity."""
+    source = async_source_for_entry(hass, radio.entry.entry_id)
+    assert isinstance(source, ReceiverEntitySource)
+    return source.id
 
 
 async def test_no_radio_frequency_platform_aborts(hass: HomeAssistant) -> None:
@@ -191,13 +153,12 @@ async def test_one_button_press_teaches_the_flow_the_handset(
 
 
 async def test_the_receiver_need_not_be_the_transmitter(
-    hass: HomeAssistant,
-    transmitter: er.RegistryEntry,
-    esphome_radio: tuple[MockConfigEntry, MagicMock],
+    hass: HomeAssistant, transmitter: er.RegistryEntry, mock_radio: MockRadio
 ) -> None:
-    """A HackRF transmits; an ESPHome node by the fireplace hears the handset."""
-    esphome_entry, client = esphome_radio
-    receiver = f"esphome:{esphome_entry.entry_id}"
+    """A HackRF transmits; another radio by the fireplace hears the handset."""
+    radio = mock_radio()
+    await radio.async_setup()
+    receiver = receiver_of(hass, radio)
 
     with patch(
         "custom_components.proflame.config_flow.async_get_transmitters",
@@ -214,10 +175,7 @@ async def test_the_receiver_need_not_be_the_transmitter(
         )
         assert result["type"] is FlowResultType.SHOW_PROGRESS
 
-        on_event: Callable[[InfraredRFReceiveEvent], None] = (
-            client.subscribe_infrared_rf_receive.call_args.args[0]
-        )
-        on_event(InfraredRFReceiveEvent.from_dict({"key": 1, "timings": FRAME}))
+        radio.emit(FRAME)
         await hass.async_block_till_done()
         result = await hass.config_entries.flow.async_configure(result["flow_id"])
 
@@ -228,28 +186,33 @@ async def test_the_receiver_need_not_be_the_transmitter(
 
 
 async def test_a_transmitter_that_cannot_hear_is_not_preselected(
-    hass: HomeAssistant,
-    esphome_transmitter: er.RegistryEntry,
-    esphome_radio: tuple[MockConfigEntry, MagicMock],
+    hass: HomeAssistant, mock_radio: MockRadio
 ) -> None:
-    """The default is verified with the device, not assumed from ownership."""
+    """The default is the transmitter's own receiver; without one, the user picks."""
+    transmitter_entry = MockConfigEntry(domain="broadlink", data={})
+    transmitter_entry.add_to_hass(hass)
+    transmitter = er.async_get(hass).async_get_or_create(
+        "radio_frequency", "broadlink", "rm4", config_entry=transmitter_entry
+    )
+    radio = mock_radio()
+    await radio.async_setup()
+
     with patch(
         "custom_components.proflame.config_flow.async_get_transmitters",
-        return_value=[esphome_transmitter.entity_id],
+        return_value=[transmitter.entity_id],
     ):
         result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
-            {CONF_FREQUENCY: str(FCC_FREQUENCY), CONF_TRANSMITTER: esphome_transmitter.entity_id},
+            {CONF_FREQUENCY: str(FCC_FREQUENCY), CONF_TRANSMITTER: transmitter.entity_id},
         )
     assert result["step_id"] == "receiver"
     assert result["data_schema"] is not None
     with pytest.raises(vol.MultipleInvalid):
         result["data_schema"]({})
-    # Only the node that hears is on offer; the transmit-only one is not.
     markers = {str(marker): marker for marker in result["data_schema"].schema}
     options = result["data_schema"].schema[markers[CONF_RECEIVER]].config["options"]
-    assert [option["value"] for option in options] == [f"esphome:{esphome_radio[0].entry_id}"]
+    assert [option["value"] for option in options] == [receiver_of(hass, radio)]
 
 
 async def test_no_receiver_at_all_aborts_setup(hass: HomeAssistant) -> None:

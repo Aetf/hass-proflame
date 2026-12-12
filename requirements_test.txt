@@ -2,4 +2,3 @@ pytest-homeassistant[radio-frequency]
 rf_protocols
 proflame
 basedpyright
-aioesphomeapi

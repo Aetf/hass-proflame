@@ -223,7 +223,11 @@ def async_source_for_entry(hass: HomeAssistant, config_entry_id: str) -> FrameSo
 
 @callback
 def async_upgrade_source_id(hass: HomeAssistant, source_id: str) -> str:  # legacy:
-    """The receiver entity that now stands for a legacy source, if there is one.
+    """The receiver entity that now stands for a legacy id, if there is one.
+
+    Any ``"<domain>:<config entry id>"`` moves onto that entry's receiver
+    entity, found in the entity registry, whether or not this integration can
+    still listen through the domain's own channel.
 
     Checked on every setup rather than once in a migration: a radio's receiver
     entity appears only after its own integration has loaded on a release that
@@ -231,8 +235,8 @@ def async_upgrade_source_id(hass: HomeAssistant, source_id: str) -> str:  # lega
     """
     if not receiver_legacy.is_legacy_id(source_id):
         return source_id
-    legacy = receiver_legacy.async_get_source(hass, source_id)
-    if legacy is None:
+    entry = receiver_legacy.async_entry_of(hass, source_id)
+    if entry is None:
         return source_id
-    entity_entry = _async_receiver_of(hass, legacy.entry.entry_id)
+    entity_entry = _async_receiver_of(hass, entry.entry_id)
     return entity_entry.id if entity_entry is not None else source_id
