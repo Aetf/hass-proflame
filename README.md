@@ -22,9 +22,8 @@ pip-installs.
   433.92 MHz (CE) — whichever variant your appliance uses.
 - For setup's listen step and for following the handset: a radio that
   *receives*. Any `radio_frequency` receiver entity that tunes to the band
-  will do (Home Assistant 2026.12 gives ESPHome devices one); radios without
-  one are reached as described under [Roadmap](#roadmap). It need not be the
-  radio that transmits.
+  will do; hass-hackrf-proxy radios without one are reached as described
+  under [Roadmap](#roadmap). It need not be the radio that transmits.
 
 ## Installing
 
@@ -117,17 +116,16 @@ problem without any other tool, so attach it when reporting one.
 - **Receivers without an entity are reached through a legacy layer, to be
   retired.** The receiver is a `radio_frequency` receiver entity, heard
   through Home Assistant's own subscription. Home Assistant before 2026.11
-  has no such entities, ESPHome devices get theirs in 2026.12, and
+  has no such entities, and
   [hass-hackrf-proxy](https://github.com/Aetf/hass-hackrf-proxy) before its
   receiver entity has none; for those radios
-  `custom_components/proflame/receiver_legacy.py` reaches into the receiving
-  integration's internals instead — the dispatcher signal hass-hackrf-proxy
-  re-broadcasts the daemon's frames on (`hackrf_proxy_rx_frame_{entry_id}`),
-  or the native API's receive event behind the ESPHome integration's runtime
-  data. A radio that offers a receiver entity is listed only as that entity,
-  and a fireplace set up on a legacy receiver moves onto the radio's entity
-  by itself: at the first restart or reload after that entity appears. The
-  layer goes once the minimum Home Assistant is 2026.12.
+  `custom_components/proflame/receiver_legacy.py` listens on the dispatcher
+  signal hass-hackrf-proxy re-broadcasts the daemon's frames on
+  (`hackrf_proxy_rx_frame_{entry_id}`). A radio that offers a receiver entity
+  is listed only as that entity, and a fireplace set up on a legacy receiver
+  moves onto the radio's entity by itself: at the first restart or reload
+  after that entity appears. The layer goes once the minimum Home Assistant
+  is 2026.12.
 - **Upstreaming.** The intended path is the protocol encoder into Home
   Assistant's `rf-protocols` library first, then this integration into core
   once it meets the quality-scale bar.

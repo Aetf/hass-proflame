@@ -205,16 +205,27 @@ async def test_a_fireplace_follows_its_handset_through_a_receiver_entity(
         await hass.async_block_till_done()
 
 
-async def test_setup_moves_a_legacy_receiver_onto_its_entity(hass: HomeAssistant) -> None:
-    sdr = MockConfigEntry(domain="hackrf_proxy", title="sdr")
+@pytest.mark.parametrize(
+    "domain",
+    [
+        "hackrf_proxy",
+        # Stored by earlier releases; this integration no longer listens
+        # through esphome's own channel, but the id still names the radio.
+        "esphome",
+    ],
+)
+async def test_setup_moves_a_legacy_receiver_onto_its_entity(
+    hass: HomeAssistant, domain: str
+) -> None:
+    sdr = MockConfigEntry(domain=domain, title="sdr")
     sdr.add_to_hass(hass)
     registry = er.async_get(hass)
     transmitter = registry.async_get_or_create(  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
-        "radio_frequency", "hackrf_proxy", "tx", config_entry=sdr
+        "radio_frequency", domain, "tx", config_entry=sdr
     )
     hass.states.async_set(transmitter.entity_id, "idle")
     rx = registry.async_get_or_create(  # pyright: ignore[reportUnknownMemberType] -- Home Assistant's Undefined sentinel is opaque to pyright
-        "radio_frequency", "hackrf_proxy", "rx", config_entry=sdr, original_device_class="receiver"
+        "radio_frequency", domain, "rx", config_entry=sdr, original_device_class="receiver"
     )
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -222,7 +233,7 @@ async def test_setup_moves_a_legacy_receiver_onto_its_entity(hass: HomeAssistant
         unique_id="21dd",
         data={
             CONF_TRANSMITTER: transmitter.id,
-            CONF_RECEIVER: f"hackrf_proxy:{sdr.entry_id}",
+            CONF_RECEIVER: f"{domain}:{sdr.entry_id}",
             CONF_FREQUENCY: FCC_FREQUENCY,
             CONF_SERIAL1: HANDSET.serial1,
             CONF_SERIAL2: HANDSET.serial2,
