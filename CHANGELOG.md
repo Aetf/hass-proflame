@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/Aetf/hass-proflame/compare/v0.8.0...v0.8.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update proflame to 0.2.1 ([#26](https://github.com/Aetf/hass-proflame/issues/26)) ([426cc45](https://github.com/Aetf/hass-proflame/commit/426cc45c30ed0a91fa91ec9419c2caa7d6b56716))
+
 ## [0.8.0](https://github.com/Aetf/hass-proflame/compare/v0.7.0...v0.8.0) (2026-12-12)
 
 
