@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/Aetf/hass-proflame/compare/v0.7.0...v0.8.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* on Home Assistant before 2026.12, an ESPHome radio can no longer be the receiver. Until the fireplace is moved to another receiver, it reports the missing receiver as a repair issue.
+
+### Bug Fixes
+
+* hear ESPHome radios only through their receiver entity ([#24](https://github.com/Aetf/hass-proflame/issues/24)) ([0c06dbe](https://github.com/Aetf/hass-proflame/commit/0c06dbe6a98796e589302a845174cf2a01c0197e))
+
 ## [0.7.0](https://github.com/Aetf/hass-proflame/compare/v0.6.0...v0.7.0) (2026-12-06)
 
 
