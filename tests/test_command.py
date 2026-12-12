@@ -1,5 +1,7 @@
 """What a command puts on the air, beyond the frame itself."""
 
+from proflame import INTER_FRAME_GAP_US
+
 from custom_components.proflame.protocol import ProflameCommand, Remote, State
 
 
@@ -13,5 +15,5 @@ def test_command_carries_the_inter_frame_gap() -> None:
         frequency=315_000_000,
     )
     timings = command.get_raw_timings()
-    assert timings[-1] == -4150
+    assert timings[-1] == -INTER_FRAME_GAP_US
     assert timings[-2] > 0
