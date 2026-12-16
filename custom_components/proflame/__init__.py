@@ -21,6 +21,7 @@ from .const import (
     CONF_FREQUENCY,
     CONF_KEY1,
     CONF_KEY2,
+    CONF_LEARNED_STATE,
     CONF_RECEIVER,
     CONF_RECONCILE_CONTINUOUS_PILOT,
     CONF_RECONCILE_INTERVAL,
@@ -33,8 +34,8 @@ from .const import (
     DEFAULT_RECONCILE_INTERVAL,
     DOMAIN,
 )
-from .device import ProflameDevice
-from .protocol import FCC_FREQUENCY, Remote
+from .device import ProflameDevice, state_from_data
+from .protocol import FCC_FREQUENCY, Remote, State
 from .receiver import async_get_source, async_source_for_entry, async_upgrade_source_id
 from .reconciler import ProflameReconciler
 
@@ -85,7 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> 
         ),
         entry.data.get(CONF_FREQUENCY, FCC_FREQUENCY),
     )
-    await device.async_load()
+    await device.async_load(_learned_state(entry))
 
     # Follow the handset when it is used. A missing receiver is not worth
     # refusing to set up over: commands still go out, the fireplace is
@@ -185,6 +186,17 @@ def _async_remove_stale_entities(hass: HomeAssistant, entry: ProflameConfigEntry
         unique_id = f"{entry.entry_id}_{key}"
         if (entity_id := registry.async_get_entity_id(domain, DOMAIN, unique_id)) is not None:
             registry.async_remove(entity_id)
+
+
+def _learned_state(entry: ProflameConfigEntry) -> State | None:
+    """The state heard when the handset was learned, if the entry recorded it."""
+    if (data := entry.data.get(CONF_LEARNED_STATE)) is None:
+        return None
+    try:
+        return state_from_data(data)
+    except (KeyError, ValueError, TypeError) as err:
+        _LOGGER.warning("ignoring unusable learned state: %s", err)
+        return None
 
 
 def _issue_id(entry: ProflameConfigEntry, kind: str) -> str:

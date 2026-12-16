@@ -29,6 +29,7 @@ from .const import (
     CONF_FREQUENCY,
     CONF_KEY1,
     CONF_KEY2,
+    CONF_LEARNED_STATE,
     CONF_RECEIVER,
     CONF_RECONCILE_CONTINUOUS_PILOT,
     CONF_RECONCILE_INTERVAL,
@@ -42,7 +43,8 @@ from .const import (
     DOMAIN,
     LEARN_TIMEOUT,
 )
-from .protocol import CE_FREQUENCY, FCC_FREQUENCY, Remote, decode_burst
+from .device import state_to_data
+from .protocol import CE_FREQUENCY, FCC_FREQUENCY, DecodedFrame, decode_burst
 from .receiver import (
     FrameSource,
     async_get_source,
@@ -70,8 +72,8 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
         self._transmitter: str | None = None
         self._receiver: str | None = None
         self._frequency: int = FCC_FREQUENCY
-        self._learn_task: asyncio.Task[Remote | None] | None = None
-        self._remote: Remote | None = None
+        self._learn_task: asyncio.Task[DecodedFrame | None] | None = None
+        self._learned: DecodedFrame | None = None
 
     @override
     async def async_step_user(
@@ -176,19 +178,19 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
                 progress_task=self._learn_task,
             )
 
-        self._remote = self._learn_task.result()
+        self._learned = self._learn_task.result()
         self._learn_task = None
         return self.async_show_progress_done(
-            next_step_id="finish" if self._remote is not None else "retry"
+            next_step_id="finish" if self._learned is not None else "retry"
         )
 
     async def async_step_finish(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Record the handset that was heard."""
-        assert self._remote is not None
+        """Record the handset that was heard, and what it said."""
+        assert self._learned is not None
         assert self._transmitter is not None and self._receiver is not None
-        remote = self._remote
+        remote = self._learned.remote
         entity_entry = er.async_get(self.hass).async_get(self._transmitter)
         if entity_entry is None:
             return self.async_abort(reason="transmitter_unusable")
@@ -207,6 +209,9 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_VERSION: remote.version,
                 CONF_KEY1: remote.key1,
                 CONF_KEY2: remote.key2,
+                # As heard, power included. What to believe from it is the
+                # device's decision, made when the entry first starts.
+                CONF_LEARNED_STATE: state_to_data(self._learned.state),
             },
         )
 
@@ -218,9 +223,15 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self.async_step_learn()
         return self.async_show_form(step_id="retry")
 
-    async def _async_learn_remote(self, source: FrameSource) -> Remote | None:
-        """Wait for a frame the receiver hears, and take the handset from it."""
-        found: asyncio.Future[Remote] = asyncio.get_running_loop().create_future()
+    async def _async_learn_remote(self, source: FrameSource) -> DecodedFrame | None:
+        """Wait for a frame the receiver hears: the handset, and what it said.
+
+        The state is kept as well as the identity. Without it a fresh entry
+        starts from an all-default belief, and its first command would send
+        every field it did not change as a default rather than as the handset
+        last had it.
+        """
+        found: asyncio.Future[DecodedFrame] = asyncio.get_running_loop().create_future()
 
         @callback
         def handle_frame(timings: list[int]) -> bool:
@@ -229,7 +240,7 @@ class ProflameConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.debug("learning: heard a burst with no Proflame frame in it")
                 return False
             if not found.done():
-                found.set_result(decoded[0].remote)
+                found.set_result(decoded[0])
             return True
 
         unsubscribe = source.async_subscribe(handle_frame)

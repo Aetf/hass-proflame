@@ -23,6 +23,7 @@ from custom_components.proflame.const import (
     CONF_FREQUENCY,
     CONF_KEY1,
     CONF_KEY2,
+    CONF_LEARNED_STATE,
     CONF_RECEIVER,
     CONF_SERIAL1,
     CONF_SERIAL2,
@@ -38,8 +39,11 @@ from tests.rf import MockRadio, Radio
 #: A handset with the same shape as a real one, keys and all.
 HANDSET = Remote(serial1=0x21, serial2=0xDD, version=0x02, key1=0x3A, key2=0x9C)
 
+#: What the handset says when a button is pressed: everything it holds.
+HEARD = State(power=True, flame=3, fan=2, light=5, pilot=True)
+
 #: What the handset transmits when a button is pressed.
-FRAME = encode_timings(HANDSET, State(power=True, flame=3))
+FRAME = encode_timings(HANDSET, HEARD)
 
 
 @pytest.fixture
@@ -148,6 +152,18 @@ async def test_one_button_press_teaches_the_flow_the_handset(
         CONF_VERSION: HANDSET.version,
         CONF_KEY1: HANDSET.key1,
         CONF_KEY2: HANDSET.key2,
+        # Recorded as heard, so that the fresh entry's first command carries
+        # what the handset last said rather than defaults.
+        CONF_LEARNED_STATE: {
+            "power": 1,
+            "flame": 3,
+            "fan": 2,
+            "light": 5,
+            "thermostat": 0,
+            "aux": 0,
+            "front": 0,
+            "pilot": 1,
+        },
     }
     assert result["result"].unique_id == "21dd"
 
@@ -183,6 +199,7 @@ async def test_the_receiver_need_not_be_the_transmitter(
     assert result["data"][CONF_TRANSMITTER] == transmitter.id
     assert result["data"][CONF_RECEIVER] == receiver
     assert result["data"][CONF_SERIAL1] == HANDSET.serial1
+    assert result["data"][CONF_LEARNED_STATE]["flame"] == HEARD.flame
 
 
 async def test_a_transmitter_that_cannot_hear_is_not_preselected(

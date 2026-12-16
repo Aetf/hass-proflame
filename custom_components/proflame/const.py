@@ -13,6 +13,10 @@ CONF_SERIAL2 = "serial2"
 CONF_VERSION = "protocol_version"
 CONF_KEY1 = "key1"
 CONF_KEY2 = "key2"
+#: The appliance state in the frame the handset was learned from, exactly as
+#: heard. Seeds the belief of a fresh entry, which has nothing stored yet.
+#: Absent on entries set up before it was recorded.
+CONF_LEARNED_STATE = "learned_state"
 
 #: How long the config flow listens for a button press while learning which
 #: handset it is talking to.

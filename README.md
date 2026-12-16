@@ -47,7 +47,9 @@ transmitter is preselected when it can hear), then listens for **one button
 press on your handset** and learns everything from that frame: the handset's
 identity and both of its checksum constants. Nobody types in hex — and, more
 to the point, those constants are *per handset*, so hardcoding anyone's would
-be wrong for every other remote.
+be wrong for every other remote. The flame, blower, light and pilot settings
+in that frame become the fireplace's starting state, so the first command from
+Home Assistant does not reset them; the fire itself always starts as off.
 
 Afterward:
 
