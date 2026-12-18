@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/Aetf/hass-proflame/compare/v0.8.1...v0.8.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* start a fresh fireplace from the state its handset was learned with ([#28](https://github.com/Aetf/hass-proflame/issues/28)) ([3bccd54](https://github.com/Aetf/hass-proflame/commit/3bccd54336dddf93796ee24b63745566f47e03e8))
+
 ## [0.8.1](https://github.com/Aetf/hass-proflame/compare/v0.8.0...v0.8.1) (2026-12-12)
 
 
