@@ -46,6 +46,17 @@ It is a *belief*. The appliance is stateless, nothing can be queried, and the
 levels that survive a power cycle survive in the handset. See
 the protocol notes in the [proflame](https://github.com/Aetf/proflame) repository.
 
+Where it starts: whatever was stored when Home Assistant last ran. A fresh
+entry has nothing stored, so it starts from the frame the handset was learned
+from during setup, the last thing the handset said before anything here was
+listening. Every field is taken as heard **except `power`, which starts
+off**. That frame was a button press made to be heard, quite possibly on the
+power button, and it may be stale by the time the entry starts. A stale "on"
+would ride along on every command and relight a fire put out since, and would
+keep the reconciler standing down; a stale "off" can only put a fire out. A
+fire that really is lit corrects the belief the next time the handset is used.
+Seeding transmits nothing and stores nothing.
+
 ### 2. Control ownership
 
 Who, if anyone, is driving the appliance on its own.

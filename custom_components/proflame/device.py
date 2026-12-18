@@ -14,7 +14,7 @@ it is stale, and the next press on it will transmit that stale state.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -56,6 +56,38 @@ class Origin(StrEnum):
     RESTORE = "restore"
     #: The reconciler re-asserting what was already believed.
     RECONCILE = "reconcile"
+
+
+def state_to_data(state: State) -> dict[str, int]:
+    """A state as plain JSON values, for the store and for config entry data."""
+    return {
+        "power": int(state.power),
+        "flame": state.flame,
+        "fan": state.fan,
+        "light": state.light,
+        "thermostat": int(state.thermostat),
+        "aux": int(state.aux),
+        "front": int(state.front),
+        "pilot": int(state.pilot),
+    }
+
+
+def state_from_data(data: Mapping[str, Any]) -> State:
+    """The inverse of `state_to_data`.
+
+    Raises `KeyError` for a missing field and `ValueError` for a level the
+    protocol cannot express.
+    """
+    return State(
+        power=bool(data["power"]),
+        flame=data["flame"],
+        fan=data["fan"],
+        light=data["light"],
+        thermostat=bool(data["thermostat"]),
+        aux=bool(data["aux"]),
+        front=bool(data["front"]),
+        pilot=bool(data["pilot"]),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,29 +146,46 @@ class ProflameDevice:
         self._managers: dict[str, tuple[Callable[[], None], Callable[[], bool]]] = {}
         self._store = Store[dict[str, Any]](hass, _STORE_VERSION, f"{entry_id}_state")
 
-    async def async_load(self) -> None:
+    async def async_load(self, learned: State | None = None) -> None:
         """Restore the state believed current when Home Assistant last ran.
 
         A guess, and unavoidably so: nothing can be asked. It is a better guess
         than "everything off", which would have the first command turn the
         blower and light off as a side effect of adjusting the flame.
+
+        With nothing stored, which is every entry's first start, ``learned``
+        is the next best guess: the state in the frame the handset was learned
+        from, the last thing the handset said before anything here was
+        listening. Its levels, pilot and other settings are what the handset
+        will send on its next press, so they are what a command from here
+        should carry too.
+
+        Except ``power``, which is always seeded off. That frame is a button
+        press made during setup to be heard, possibly the power button, and by
+        the time the entry starts it may well be stale. A stale "on" is the
+        dangerous kind: every command carries the whole state, so adjusting the
+        light would relight a fire somebody had put out since, and the
+        reconciler would stand down for a fire that is not burning. A stale
+        "off" can only ever put a fire out, and is what an entry started with
+        before this. A fire that really is lit corrects the belief the next
+        time the handset is used.
+
+        Either way this only sets the belief. Nothing is transmitted, and
+        nothing is stored until something actually changes.
         """
+        restored: State | None = None
         if (stored := await self._store.async_load()) is not None:
             try:
-                self.state = State(
-                    power=bool(stored["power"]),
-                    flame=stored["flame"],
-                    fan=stored["fan"],
-                    light=stored["light"],
-                    thermostat=bool(stored["thermostat"]),
-                    aux=bool(stored["aux"]),
-                    front=bool(stored["front"]),
-                    pilot=bool(stored["pilot"]),
-                )
+                restored = state_from_data(stored)
             except (KeyError, ValueError) as err:
                 _LOGGER.warning("ignoring unusable stored state: %s", err)
             if (deadline := stored.get("auto_off_at")) is not None:
                 self.auto_off_at = dt_util.parse_datetime(deadline)
+        if restored is not None:
+            self.state = restored
+        elif learned is not None:
+            self.state = learned.evolve(power=False)
+            _LOGGER.debug("nothing stored; seeded from the learned frame: %s", self.state)
 
     @callback
     def async_add_listener(
@@ -300,17 +349,9 @@ class ProflameDevice:
         self._notify(change)
 
     async def _async_save(self) -> None:
-        state = self.state
         await self._store.async_save(
             {
-                "power": int(state.power),
-                "flame": state.flame,
-                "fan": state.fan,
-                "light": state.light,
-                "thermostat": int(state.thermostat),
-                "aux": int(state.aux),
-                "front": int(state.front),
-                "pilot": int(state.pilot),
+                **state_to_data(self.state),
                 "auto_off_at": self.auto_off_at.isoformat() if self.auto_off_at else None,
             }
         )
