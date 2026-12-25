@@ -29,15 +29,17 @@
         "default": "mdi:home-thermometer"
       }
     },
-    "binary_sensor": {
-      "managed": {
+    "sensor": {
+      "control": {
         "default": "mdi:robot",
         "state": {
-          "off": "mdi:robot-off-outline"
+          "off": "mdi:robot-off-outline",
+          "manual": "mdi:hand-back-right",
+          "handset_thermostat": "mdi:remote",
+          "handset_smart": "mdi:remote",
+          "home_assistant": "mdi:home-thermometer"
         }
-      }
-    },
-    "sensor": {
+      },
       "last_transmission": {
         "default": "mdi:radio-tower"
       },

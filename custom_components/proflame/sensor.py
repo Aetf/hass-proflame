@@ -1,11 +1,11 @@
-"""Diagnostics for the one thing here that can fail silently: transmitting.
+"""Diagnostics: who has the fire, and whether transmitting works.
 
-A command that does not reach the appliance leaves no trace anywhere a person
-looks. The believed state is unchanged, so every entity still reads the way it
-did a moment ago, and a fireplace nobody has touched for an hour looks exactly
-like a radio that has been refusing everything for an hour. These make the
-difference visible, and between them show the reconciler's clock — which reads
-from whichever of the two is later, since it counts from the last attempt.
+Transmitting is the one thing here that can fail silently. A command that does
+not reach the appliance leaves no trace anywhere a person looks. The believed
+state is unchanged, so every entity still reads the way it did a moment ago,
+and a fireplace nobody has touched for an hour looks exactly like a radio that
+has been refusing everything for an hour. The transmission sensors make the
+difference visible.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ProflameConfigEntry
-from .device import ProflameDevice
+from .device import Control, ProflameDevice
 from .entity import ProflameEntity
 
 
@@ -28,15 +28,40 @@ async def async_setup_entry(
     entry: ProflameConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the transmission diagnostics."""
+    """Set up the diagnostic sensors."""
     device = entry.runtime_data
     async_add_entities(
         [
+            ProflameControl(device),
             ProflameLastSuccess(device),
             ProflameLastFailure(device),
             ProflameFailureCount(device),
         ]
     )
+
+
+class ProflameControl(ProflameEntity, SensorEntity):
+    """Who decides about the fire: nobody, one of the handset's thermostats, or ours.
+
+    It reports, it does not decide. "The fire is out" means different things
+    when a thermostat is waiting for the room to cool and when the fireplace is
+    switched off, and this tells them apart. It also says which commands from
+    here are going to be refused.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [str(control) for control in Control]
+
+    def __init__(self, device: ProflameDevice) -> None:
+        """Initialize the sensor."""
+        super().__init__(device, "control")
+
+    @property
+    @override
+    def native_value(self) -> str:
+        """Who has the fire right now."""
+        return str(self.device.control)
 
 
 class ProflameDiagnosticSensor(ProflameEntity, SensorEntity):
@@ -71,9 +96,8 @@ class ProflameLastSuccess(ProflameDiagnosticSensor):
     def native_value(self) -> datetime | None:
         """When the appliance was last successfully told anything.
 
-        The reconciler's clock while things are working, but not by itself: it
-        counts from the last *attempt*, so once a transmission has failed the
-        deadline runs from that failure instead. Read the later of the two.
+        Not by itself the reconciler's clock: that also counts failed attempts
+        and whatever the handset says.
 
         Unknown until something has been sent in this run of Home Assistant,
         which is not a fault: starting up says nothing to the appliance.

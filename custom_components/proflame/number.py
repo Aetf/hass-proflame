@@ -50,4 +50,4 @@ class ProflameFlame(ProflameEntity, NumberEntity):
     @override
     async def async_set_native_value(self, value: float) -> None:
         """Set the flame level."""
-        await self.device.async_set(Origin.USER, flame=int(value))
+        await self.device.async_set_fire(Origin.USER, flame=int(value))

@@ -39,7 +39,7 @@ fire out when nobody asked.
 ### 1. The believed appliance state
 
 `power`, `flame`, `fan`, `light`, `pilot` — and `thermostat`, `aux`, `front`,
-which this integration never sets. Not a state machine: any field may take any
+which this integration never turns on. Not a state machine: any field may take any
 legal value. What constrains it is where changes may come from, below.
 
 It is a *belief*. The appliance is stateless, nothing can be queried, and the
@@ -49,21 +49,62 @@ the protocol notes in the [proflame](https://github.com/Aetf/proflame) repositor
 Where it starts: whatever was stored when Home Assistant last ran. A fresh
 entry has nothing stored, so it starts from the frame the handset was learned
 from during setup, the last thing the handset said before anything here was
-listening. Every field is taken as heard **except `power`, which starts
-off**. That frame was a button press made to be heard, quite possibly on the
-power button, and it may be stale by the time the entry starts. A stale "on"
-would ride along on every command and relight a fire put out since, and would
-keep the reconciler standing down; a stale "off" can only put a fire out. A
-fire that really is lit corrects the belief the next time the handset is used.
-Seeding transmits nothing and stores nothing.
+listening. Every field is taken as heard **except the mode, which starts off**:
+`power` and `thermostat` both clear. That frame was a button press made to be
+heard, quite possibly on the power button, and it may be stale by the time the
+entry starts. A stale "on" would ride along on every command and relight a fire
+put out since, and would keep the reconciler standing down; a stale "off" can
+only put a fire out. A fire that really is lit corrects the belief the next
+time the handset is used. Seeding transmits nothing and stores nothing.
+
+Two things are read off the belief and never stored beside it:
+
+| `thermostat` | `power` | mode | the fire is lit |
+|---|---|---|---|
+| 0 | 0 | off | no |
+| 0 | 1 | manual | yes |
+| 1 | 0 | handset thermostat ON | when `flame` > 0 |
+| 1 | 1 | handset thermostat SMART | when `flame` > 0 |
+
+**`power` alone does not say whether the fire is lit.** Everything that needs
+to know asks `lit`, and everything that needs to know the mode asks `mode`.
 
 ### 2. Control ownership
 
-Who, if anyone, is driving the appliance on its own.
+Two thermostats can want the fire: the handset's and the one in Home Assistant.
+The diagnostic sensor shows which has it:
+
+| control | when |
+|---------|------|
+| handset thermostat, ON or SMART | the mode says so |
+| Home Assistant thermostat | the machine below is `REGULATING` |
+| manual | neither, and the mode is manual |
+| off | neither, and the mode is off |
+
+**While the handset's thermostat has the fire, Home Assistant follows and does
+not interfere.** The handset repeats its state about every 639 seconds and the
+appliance obeys, so a command about the fire from here would be undone within
+minutes. Refusing says so at once, and what Home Assistant shows stays what the
+fire is doing. So:
+
+- Lighting the fire, setting its level and starting the Home Assistant
+  thermostat are refused with an error.
+- Putting the fire out is refused with an error **and a repair issue**, because
+  somebody expects the fire to go out and it will not. The issue goes away
+  once the handset leaves its thermostat.
+- The blower, the light and the pilot are not contested. They are sent with the
+  handset's mode left as it is, and last until the handset next speaks.
+
+A handset not heard for 22 minutes has missed two repeats: its battery is flat
+or it is out of reach. From then on nothing is refused, so that a dead handset
+locks nobody out, and the first command about the fire takes the appliance out
+of the handset's mode.
+
+What the Home Assistant thermostat is doing is a machine of its own:
 
 | state | meaning |
 |-------|---------|
-| `IDLE` | Nobody. Manual control only. The thermostat's mode is `off`. |
+| `IDLE` | Not wanted. The thermostat's mode is `off`. |
 | `REGULATING` | The thermostat is driving. Mode `heat`, and it holds the flame. |
 | `YIELDED` | The thermostat still wants to drive — mode stays `heat` — but somebody else took the flame. |
 
@@ -89,7 +130,8 @@ Every change to the belief carries exactly one:
 | `user` | Any Home Assistant entity acting for a person: the switch, the flame number, the blower, the light, the pilot select, the thermostat's own controls. |
 | `thermostat` | The control loop deciding for itself. |
 | `timer` | The auto-off deadline expiring. |
-| `handset` | A frame decoded off the air — somebody pressing the physical remote, or its own thermostat regulating. |
+| `handset` | A frame decoded off the air that says something new — somebody pressing the physical remote, or its own thermostat regulating. |
+| `handset_repeat` | The handset saying again what it said last, which it does by itself. The appliance obeys it, so the belief follows, but nobody asked for anything. |
 | `restore` | Loaded from storage at startup. Believed, never transmitted. |
 | `reconcile` | The reconciler re-asserting a belief that was already held. Changes nothing, so nothing downstream reacts. |
 
@@ -106,7 +148,7 @@ these.
 
 | | event | effect on the belief |
 |---|-------|------|
-| U1 | switch on / off | `power` |
+| U1 | switch on / off | mode: manual or off |
 | U2 | flame number set | `flame` |
 | U3 | blower on / off / speed, from the fan entity or the thermostat's fan mode | `fan` |
 | U4 | light on / off / brightness | `light` |
@@ -121,21 +163,24 @@ these.
 
 | | event |
 |---|-------|
-| S1 | The control loop decides on a new `power` and `flame`. |
+| S1 | The control loop decides whether the fire is lit, and at what level. |
 | S2 | The auto-off deadline is reached. |
-| S3 | A frame arrives from the handset. |
+| S3 | A frame arrives from the handset, saying something new. |
+| S3r | The handset repeats what it said last, and the belief had moved on. |
 | S4 | Home Assistant starts and the belief is restored. |
 | S5 | The transmitter becomes unavailable, or comes back. |
 | S6 | A transmission fails. |
-| S7 | The reconcile interval has passed since the last transmission attempt, or since startup if there was none, with a belief the reconciler may re-assert. |
+| S7 | The reconcile interval has passed since the appliance was last told anything, by either side, or since startup if there was neither, with a belief the reconciler may re-assert. |
 
 ## Control ownership: every edge
 
-Blank means no change of state.
+Blank means no change of state. U1, U2, U6 and U7 are refused while the
+handset's thermostat has the fire, as above; the machine is then always in
+`IDLE`, since the handset taking the fire put it there.
 
 | event | from `IDLE` | from `REGULATING` | from `YIELDED` |
 |-------|-------------|-------------------|----------------|
-| U1 switch power | | → `IDLE`, fire left as the person set it | → `IDLE` |
+| U1 switch the fire | | → `IDLE`, fire left as the person set it | → `IDLE` |
 | U2 set flame | | → `YIELDED`, fire untouched | |
 | U3 blower | | | |
 | U4 light | | | |
@@ -145,23 +190,40 @@ Blank means no change of state.
 | U8 set target | records it | regulate now | → `REGULATING`, regulate now |
 | U9 U10 auto-off | | | |
 | S1 own command | | | |
-| S2 deadline | fire out | → `IDLE`, fire out | → `IDLE`, fire out |
-| S3 handset changed `power` | | → `IDLE` | → `IDLE` |
+| S2 deadline | fire out, unless refused | → `IDLE`, fire out | → `IDLE`, fire out |
+| S3 S3r handset thermostat, ON or SMART | | → `IDLE` | → `IDLE` |
+| S3 handset switched off | | → `IDLE` | → `IDLE` |
+| S3 handset lit the fire | | → `IDLE` | → `IDLE` |
 | S3 handset changed `flame` | | → `YIELDED` | |
 | S3 handset changed anything else | | | |
+| S3r repeat in manual or off | | stays, and puts it right at the next tick | stays |
 | S4 restore | → mode as stored, yield included | | |
 | S5 transmitter gone | | stays, stops trying | stays |
 | S6 send failed | | stays, belief unchanged | stays |
 | S7 reconcile | | | |
 
-Three of these deserve their reasons written down.
+These deserve their reasons written down.
 
-**U1 and S3-power end the request; U2 and S3-flame only hand over.** Switching
+**U1 and S3 switching the fire end the request; U2 and S3-flame only hand over.** Switching
 the fire off says the fireplace is finished with; switching it on says it is
 wanted whatever the thermostat thinks. Either way the request is withdrawn.
 Moving the flame leaves the fire wanted and somebody else choosing the level.
 Without the first rule the thermostat notices a cold room a minute later and
 relights a fire somebody just switched off by hand.
+
+**Switching the handset off ends the request even when the fire is already
+out.** A regulating thermostat spends much of its time with the fire out, and
+the button means the same thing then.
+
+**The handset's thermostat always wins.** It cannot hear us and will not stop
+repeating itself, so two running thermostats would take the fire from each
+other all day.
+
+**A repeat ends nothing.** About two minutes after it was last used, the
+handset repeats its state once. Switching the handset's thermostat off in order
+to start the one here produces exactly that: an "off" that nobody pressed,
+arriving just after this one started. The appliance obeys it, so the belief
+follows, and the thermostat corrects it instead of standing down.
 
 **Any interaction with the thermostat ends a yield, and then the new mode
 takes effect.** Setting the target resumes control; so does selecting heat; so
@@ -183,7 +245,7 @@ tick decides.
 
 **U3 and U4 change nothing.** The blower and the light are not part of
 regulating; the thermostat passes the blower through as a convenience. Only the
-flame and the power are contested.
+fire and its level are contested.
 
 ## Auto-off: every edge
 
@@ -191,11 +253,12 @@ flame and the power are contested.
 |-------|------------------|------------------|
 | U9 duration selected | → `ARMED(now + d)` | → `ARMED(now + d)`, restarting the clock |
 | U10 none selected | | → `DISARMED` |
-| S2 deadline reached | | → `DISARMED`, then stop every driver and put the fire out |
+| S2 deadline reached | | stop every driver and put the fire out, then → `DISARMED` |
+| S2 deadline reached, handset's thermostat has the fire | | → `DISARMED`, the fire stays, and a repair issue says so |
 | U1 person switches fire off | | → `DISARMED` |
 | U7 thermostat off, taking the fire with it | | → `DISARMED` |
 | S3 handset switches fire off | | → `DISARMED` |
-| S1 thermostat cycles the fire off | | **stays `ARMED`** |
+| S1 thermostat cycles the fire off, the handset's or ours | | **stays `ARMED`** |
 | U1 person switches fire on | | stays; the clock runs from when it was set |
 | S4 restore, deadline in the future | → `ARMED(t)` | |
 | S4 restore, deadline already passed | → `DISARMED`, then shut down | |
@@ -204,8 +267,11 @@ The one that matters is the difference between the last-but-four and the
 fourth: *the fire going out* is not the event. **The fire going out at somebody
 else's hand** is. A thermostat at temperature switches it off all day.
 
-With origins carried explicitly this stops being a special case: disarm when
-`power` goes false and the origin is not `thermostat`.
+The control state answers this directly: disarm when it becomes off.
+
+A deadline refused because the handset has the fire is spent, not kept. Kept,
+it would put the fire out at whatever moment somebody takes the handset off its
+thermostat to go on using the fireplace.
 
 ## The reconciler
 
@@ -215,8 +281,8 @@ by the air but not by the appliance, a handset press during a radio outage, the
 appliance losing mains power. There is no way to ask it, so the only way to
 close the gap is to say it again.
 
-So, if the user opts in, the belief is re-transmitted whenever **nothing has
-been transmitted for the reconcile interval**. The interval defaults to zero,
+So, if the user opts in, the belief is re-transmitted whenever **neither we nor
+the handset have transmitted for the reconcile interval**. The interval defaults to zero,
 which disables it: an unattended transmitter on a gas appliance is something a
 user chooses, not something they get by installing the integration.
 
@@ -225,7 +291,8 @@ keeps it from talking over itself: a fireplace being actively used resets the
 timer with every command and never reconciles at all, and one nobody has
 touched reconciles exactly as often as the interval says. No separate rule is
 needed to suppress a re-assertion that has just been made redundant — the
-mechanism cannot produce one.
+mechanism cannot produce one. The handset counts because the appliance hears it
+too, and because speaking while it is still sending would garble both.
 
 With nothing transmitted yet in this run of Home Assistant, the interval counts
 from startup. A restart transmits nothing: it is when the belief is least
@@ -238,7 +305,11 @@ invisible to both state machines above, by construction.
 
 ### It only ever says "off"
 
-Re-asserting `power = off` can only ever extinguish. If the belief is right it
+Off means the mode: `power` and `thermostat` both clear. A handset thermostat
+mode is left alone even with the fire out. The handset repeats that itself, and
+a stale belief there asks for a fire just as `power = on` does.
+
+Re-asserting off can only ever extinguish. If the belief is right it
 changes nothing; if the belief is wrong, the error it corrects is a fire
 burning that Home Assistant thinks is out — which is the one worth correcting.
 
@@ -264,9 +335,9 @@ in between.
 | event | effect |
 |-------|--------|
 | S7, transmitter usable | Transmit the believed state. No state change, no listeners. |
-| belief becomes lit, or gains a continuous pilot not opted into | Schedule nothing. The next change of belief schedules again. |
+| belief leaves off, or gains a continuous pilot not opted into | Schedule nothing. The next change of belief schedules again. |
 | S7, transmitter unavailable | Schedule nothing. The transmitter's own state is watched instead, so the radio coming back is what triggers the catch-up. |
-| any successful transmission | Restart the interval from it. |
+| any successful transmission, or any frame from the handset | Restart the interval from it. |
 | a failed transmission | Restart the interval from it too. |
 
 That last row is not what "time it from the last success" first suggests, and
@@ -284,15 +355,15 @@ even a short interval costs a negligible share of the radio.
 
 ## Observability
 
-Two diagnostic entities, because the questions they answer were asked during
+Diagnostic entities, because the questions they answer were asked during
 every bug above and could not be answered.
 
 | entity | shows |
 |--------|-------|
-| `binary_sensor`, diagnostic | Whether anything is driving the appliance by itself. Exists already. |
+| `sensor`, diagnostic | Who has the fire: the control state above. |
 | `sensor`, diagnostic | Transmissions that failed, counted since startup. |
 | `sensor`, diagnostic, timestamp | When the last one failed, with the reason as an attribute. |
-| `sensor`, diagnostic, timestamp | When the last one succeeded. The reconciler counts from the later of this and the failure above, so the two together say when the next re-assertion is due. |
+| `sensor`, diagnostic, timestamp | When the last one succeeded. |
 
 A failed transmission leaves the belief untouched (invariant 2), which is
 correct and also silent: without these, a radio that has been refusing
@@ -305,13 +376,12 @@ everything for an hour looks exactly like a fireplace nobody has touched.
 2. The belief is updated only after a transmission succeeds, or when a frame is
    received. A failed transmission changes nothing.
 3. Every transmission carries the complete state. The appliance is stateless.
-4. Every transmission *that expresses a request* clears the `thermostat` bit:
-   when Home Assistant drives, the handset's own thermostat does not. A
-   re-assertion is exempt, and has to be — clearing the bit there would make
-   re-asserting a belief change it, switching off a handset thermostat mode
-   that was faithfully followed off the air one interval earlier. This
-   is invariant 6 taking precedence, not an exception to it.
-5. At most one automatic driver exists at a time. Today that is the thermostat.
+4. Every transmission *about the fire* is in manual mode or off, and none is
+   made while the handset's thermostat has the fire. Every other transmission
+   leaves the mode exactly as it is believed to be: clearing `thermostat` on
+   its own turns ON into off and an idle SMART into a lit manual fire.
+5. At most one automatic driver exists at a time: the handset's thermostat or
+   the one in Home Assistant.
 6. A re-assertion is not a change. The reconciler transmits what is already
    believed, so it raises no event and can never disturb either machine.
 7. **A change originating from X never causes X to stand itself down.** This is

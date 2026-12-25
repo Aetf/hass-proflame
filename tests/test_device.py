@@ -67,6 +67,15 @@ async def test_a_fresh_entry_believes_the_learned_frame_but_not_its_power(
     assert fireplace.state == State(power=False, flame=4, fan=2, light=3, pilot=True)
 
 
+async def test_a_frame_learned_from_a_handset_thermostat_also_starts_off(
+    hass: HomeAssistant,
+) -> None:
+    fireplace = device(hass)
+    await fireplace.async_load(LEARNED.evolve(thermostat=True))
+
+    assert fireplace.state == State(power=False, flame=4, fan=2, light=3, pilot=True)
+
+
 async def test_the_first_command_carries_what_the_handset_last_said(
     hass: HomeAssistant, sent: AsyncMock
 ) -> None:
@@ -75,7 +84,7 @@ async def test_the_first_command_carries_what_the_handset_last_said(
     await fireplace.async_load(LEARNED)
 
     await fireplace.async_set(Origin.USER, light=5)
-    await fireplace.async_set(Origin.USER, power=True)
+    await fireplace.async_set_fire(Origin.USER, lit=True)
 
     assert states_sent(sent) == [
         State(power=False, flame=4, fan=2, light=5, pilot=True),
@@ -88,7 +97,8 @@ async def test_what_was_stored_outranks_what_was_learned(hass: HomeAssistant) ->
     first = device(hass)
     await first.async_load(LEARNED)
     with patch("custom_components.proflame.device.async_send_command"):
-        await first.async_set(Origin.USER, flame=1, fan=0)
+        await first.async_set_fire(Origin.USER, flame=1)
+        await first.async_set(Origin.USER, fan=0)
 
     restarted = device(hass)
     await restarted.async_load(LEARNED)

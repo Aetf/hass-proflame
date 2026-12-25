@@ -36,12 +36,12 @@ class ProflamePower(ProflameEntity, SwitchEntity):
     @override
     def is_on(self) -> bool:
         """Whether the fire is believed to be lit."""
-        return self.device.state.power
+        return self.device.state.lit
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Light the fire, at whatever level it was left at."""
-        await self.device.async_set(Origin.USER, power=True)
+        await self.device.async_set_fire(Origin.USER, lit=True)
 
     @override
     async def async_turn_off(self, **kwargs: Any) -> None:
@@ -50,4 +50,4 @@ class ProflamePower(ProflameEntity, SwitchEntity):
         The levels ride along unchanged, which is what the handset does too:
         the appliance comes back at the flame, blower and light it had.
         """
-        await self.device.async_set(Origin.USER, power=False)
+        await self.device.async_extinguish(Origin.USER)

@@ -74,24 +74,33 @@ Afterward:
 | `select`, configuration category | pilot — continuous (CPI) or intermittent (IPI) |
 | `select` | auto-off timer |
 | `climate` | thermostat, once a temperature sensor is configured; carries the blower as its fan mode |
-| `binary_sensor`, diagnostic | whether anything is driving the appliance by itself |
+| `sensor`, diagnostic | who controls the fire: nobody, the handset's thermostat (ON or SMART), or the Home Assistant thermostat |
 | `sensor` ×3, diagnostic | when the radio last succeeded, when it last failed and why, and how many transmissions have failed |
 
 ## Worth knowing before relying on it
 
 - **Commands are sent, not confirmed.** The appliance answers no questions,
   so Home Assistant holds a belief. If you opt in, it re-sends that belief
-  after a quiet interval, but only for a fire that is off: the re-send never
+  after a quiet interval, but only for a fireplace that is off: the re-send never
   lights the fire, and never runs at startup. The diagnostic sensors say when the
   radio last managed to speak, and when it last failed.
 - **The handset keeps working.** Home Assistant decodes what the receiver
   hears and follows it. The reverse is impossible — the handset has no
   receiver — so after a command from Home Assistant the handset is stale
   until its next press, which will re-assert its own state.
+- **While the handset's own thermostat is running, it has the fire.** It
+  repeats its state every eleven minutes or so and the appliance obeys, so
+  Home Assistant only follows: switching the fire, changing its level and
+  starting the Home Assistant thermostat are refused. A refused "off",
+  including the auto-off timer's, also raises an issue under Settings →
+  Repairs. Set the handset's thermostat to OFF to control the fire from Home
+  Assistant. A handset that has gone quiet for 22 minutes no longer blocks
+  anything.
 - **The auto-off timer is the only built-in safety feature, deliberately.**
   Presence, schedules and open windows belong in automations, which can see
   the rest of your house; the timer needs nothing but the fire, survives
-  restarts, and stops a regulating thermostat before extinguishing.
+  restarts, and stops the Home Assistant thermostat before extinguishing. It
+  cannot stop the handset's thermostat, and says so when it runs into it.
 - The design rationale behind all of this is written down in
   [docs/DESIGN.md](docs/DESIGN.md), and the integration's full state machine
   in [docs/STATE.md](docs/STATE.md).
