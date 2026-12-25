@@ -1,11 +1,14 @@
 """A thermostat that runs in Home Assistant rather than in the handset.
 
-The appliance has a thermostat mode of its own, driven by a sensor inside the
-handset. It is not exposed here: switching it on hands control back to the
-handset, which is the opposite of asking Home Assistant to do something. This
-entity does the regulating instead, from a temperature source Home Assistant
-can actually read — which can be any sensor in the house, including a better
-placed one than the handset's.
+The handset has thermostats of its own, driven by a sensor inside it. They are
+followed but not offered here: switching one on would hand control to the
+handset, which is the opposite of asking Home Assistant to do something. Only
+one thermostat can have the fire, and while the handset's has it this one stays
+off.
+
+This entity regulates from a temperature source Home Assistant can actually
+read, which can be any sensor in the house, including a better placed one than
+the handset's.
 """
 
 from __future__ import annotations
@@ -36,9 +39,9 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from . import ProflameConfigEntry
 from .const import CONF_TEMPERATURE_SENSOR
-from .device import Change, Origin
+from .device import Change, HandsetInControlError, Origin
 from .entity import ProflameEntity
-from .protocol import MAX_LEVEL
+from .protocol import MAX_LEVEL, Mode
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -158,7 +161,7 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
         """
         if self._attr_hvac_mode is HVACMode.OFF or self._suspended:
             return HVACAction.OFF
-        return HVACAction.HEATING if self.device.state.power else HVACAction.IDLE
+        return HVACAction.HEATING if self.device.state.lit else HVACAction.IDLE
 
     @property
     @override
@@ -215,7 +218,13 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
 
         Selecting heat also resumes after a yield, since choosing it again is
         as clear a statement of "manage this" as there is.
+
+        It is refused while the handset's own thermostat has the fire: the
+        handset would take the fire back within minutes, which reads as this
+        thermostat switching itself off for no reason.
         """
+        if hvac_mode is HVACMode.HEAT and self.device.handset_in_control:
+            raise HandsetInControlError
         self._attr_hvac_mode = hvac_mode
         self._suspended = False
         # Before touching the appliance, not after. Anything watching for a
@@ -224,8 +233,7 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
         # may do is turn the fire off because the room is already warm.
         self._sync_manager()
         if hvac_mode is HVACMode.OFF:
-            if self.device.state.power:
-                await self.device.async_set(Origin.THERMOSTAT, power=False)
+            await self.device.async_extinguish(Origin.THERMOSTAT)
         else:
             await self._async_regulate(force=True)
         self.async_write_ha_state()
@@ -352,20 +360,34 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
         """
         mine = (Origin.THERMOSTAT, Origin.RECONCILE, Origin.RESTORE)
         if self._attr_hvac_mode is HVACMode.HEAT and change.origin not in mine:
-            if change.moved("power"):
+            if change.current.thermostat:
+                # Only the handset sets this. Even a mere repeat ends the
+                # request: that thermostat goes on repeating itself, and two of
+                # them would take the fire from each other all day.
+                _LOGGER.info("the handset's thermostat has the fire; standing down")
+                self._stand_down()
+            elif change.origin is Origin.HANDSET_REPEAT:
+                # The appliance obeyed, but nobody asked for anything: the
+                # handset does this by itself a couple of minutes after it was
+                # last used, typically to switch its own thermostat off so that
+                # this one could be switched on. Put it right at the next tick.
+                _LOGGER.info("the handset repeated an older state; will correct it")
+                self._last_command = None
+            elif change.moved("lit") or (
+                change.origin is Origin.HANDSET and change.current.mode is Mode.OFF
+            ):
                 # Switching the fire withdraws the request rather than handing
                 # over the flame: off says the fireplace is finished with, on
                 # says it is wanted whatever this thinks. Without it a cold
                 # room would relight, a minute later, a fire somebody had just
-                # switched off by hand.
+                # switched off by hand. Switching the handset off counts even
+                # when the fire happened to be out between two spells of heat.
                 _LOGGER.info(
                     "the fire was switched %s by %s; standing down",
-                    "on" if change.current.power else "off",
+                    "on" if change.current.lit else "off",
                     change.origin,
                 )
-                self._attr_hvac_mode = HVACMode.OFF
-                self._suspended = False
-                self._sync_manager()
+                self._stand_down()
             elif change.moved("flame") and not self._suspended:
                 # The flame moved and the fire did not: somebody is choosing
                 # the level, not ending the heating. A handover.
@@ -379,25 +401,30 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
                 self._sync_manager()
         self.async_write_ha_state()
 
+    @callback
+    def _stand_down(self) -> None:
+        """Withdraw the request because somebody else has decided about the fire."""
+        self._attr_hvac_mode = HVACMode.OFF
+        self._suspended = False
+        self._sync_manager()
+
     async def _async_regulate(self, *, force: bool = False) -> None:
         """Decide what the flame should be, and say so if it has changed."""
         current = self.current_temperature
         if current is None or self._attr_target_temperature is None:
             return
 
+        state = self.device.state
         deficit = self._attr_target_temperature - current
-        if self.device.state.power and deficit <= 0:
-            wanted_power, wanted_flame = False, self.device.state.flame
-        elif not self.device.state.power and deficit < _HYSTERESIS:
-            return  # cold enough to leave alone, and already out
+        if deficit <= 0 or (not state.lit and deficit < _HYSTERESIS):
+            wanted_lit, wanted_flame = False, state.flame
         else:
-            wanted_power = True
+            wanted_lit = True
             wanted_flame = max(1, min(MAX_LEVEL, round(deficit / _DEGREES_PER_LEVEL)))
 
-        if (
-            wanted_power == self.device.state.power
-            and wanted_flame == self.device.state.flame
-        ):
+        # The thermostat bit is only still set when the handset has gone quiet
+        # with its own thermostat on. Leaving that mode is part of taking over.
+        if not state.thermostat and (wanted_lit, wanted_flame) == (state.lit, state.flame):
             return
 
         now = self.hass.loop.time()
@@ -410,10 +437,10 @@ class ProflameThermostat(ProflameEntity, ClimateEntity, RestoreEntity):
 
         self._last_command = now
         _LOGGER.debug(
-            "%.1f°C against a target of %.1f: power=%s flame=%d",
+            "%.1f°C against a target of %.1f: lit=%s flame=%d",
             current,
             self._attr_target_temperature,
-            wanted_power,
+            wanted_lit,
             wanted_flame,
         )
-        await self.device.async_set(Origin.THERMOSTAT, power=wanted_power, flame=wanted_flame)
+        await self.device.async_set_fire(Origin.THERMOSTAT, lit=wanted_lit, flame=wanted_flame)

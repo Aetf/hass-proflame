@@ -34,7 +34,7 @@ from .const import (
     DEFAULT_RECONCILE_INTERVAL,
     DOMAIN,
 )
-from .device import ProflameDevice, state_from_data
+from .device import Change, ProflameDevice, state_from_data
 from .protocol import FCC_FREQUENCY, Remote, State
 from .receiver import async_get_source, async_source_for_entry, async_upgrade_source_id
 from .reconciler import ProflameReconciler
@@ -45,9 +45,10 @@ type ProflameConfigEntry = ConfigEntry[ProflameDevice]
 
 ISSUE_TRANSMITTER_MISSING = "transmitter_missing"
 ISSUE_RECEIVER_MISSING = "receiver_missing"
+#: The fire was to be put out, but the handset's thermostat has it.
+ISSUE_HANDSET_IN_CONTROL = "handset_in_control"
 
 PLATFORMS: list[Platform] = [
-    Platform.BINARY_SENSOR,
     Platform.CLIMATE,
     Platform.FAN,
     Platform.LIGHT,
@@ -114,6 +115,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ProflameConfigEntry) -> 
         else:
             entry.async_on_unload(device.async_start_listening(source))
 
+    @callback
+    def sync_off_refused(_change: Change) -> None:
+        if device.off_refused:
+            _async_create_issue(
+                hass,
+                entry,
+                ISSUE_HANDSET_IN_CONTROL,
+                ir.IssueSeverity.WARNING,
+                is_fixable=False,
+            )
+        else:
+            ir.async_delete_issue(hass, DOMAIN, _issue_id(entry, ISSUE_HANDSET_IN_CONTROL))
+
+    # Before the platforms: an auto-off that expired while Home Assistant was
+    # down acts as soon as its entity is added, and may be refused.
+    entry.async_on_unload(device.async_add_listener(sync_off_refused))
+
     entry.runtime_data = device
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -177,12 +195,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: ProflameConfigEntry) ->
 def _async_remove_stale_entities(hass: HomeAssistant, entry: ProflameConfigEntry) -> None:
     """Drop entities this integration no longer creates.
 
-    The pilot was a switch before it became a select. Without this its old
-    entity lingers in the registry as a permanently unavailable leftover, which
-    looks like a fault rather than a rename.
+    The pilot was a switch before it became a select, and who has the fire was
+    a yes-or-no before it could name the handset. Without this the old entities
+    linger in the registry as permanently unavailable leftovers, which look
+    like a fault rather than a rename.
     """
     registry = er.async_get(hass)
-    for domain, key in ((Platform.SWITCH, "continuous_pilot"),):
+    for domain, key in (
+        (Platform.SWITCH, "continuous_pilot"),
+        (Platform.BINARY_SENSOR, "managed"),
+    ):
         unique_id = f"{entry.entry_id}_{key}"
         if (entity_id := registry.async_get_entity_id(domain, DOMAIN, unique_id)) is not None:
             registry.async_remove(entity_id)
@@ -205,17 +227,23 @@ def _issue_id(entry: ProflameConfigEntry, kind: str) -> str:
 
 @callback
 def _async_create_issue(
-    hass: HomeAssistant, entry: ProflameConfigEntry, kind: str, severity: ir.IssueSeverity
+    hass: HomeAssistant,
+    entry: ProflameConfigEntry,
+    kind: str,
+    severity: ir.IssueSeverity,
+    *,
+    is_fixable: bool = True,
 ) -> None:
     """Raise a repair issue of ``kind`` (also its translation key) for the entry.
 
-    Every kind is fixed by reconfiguring the entry, which its repair flow opens.
+    The fixable kinds are fixed by reconfiguring the entry, which their repair
+    flow opens.
     """
     ir.async_create_issue(
         hass,
         DOMAIN,
         _issue_id(entry, kind),
-        is_fixable=True,
+        is_fixable=is_fixable,
         data={DATA_ENTRY_ID: entry.entry_id},
         severity=severity,
         translation_key=kind,
@@ -225,5 +253,5 @@ def _async_create_issue(
 
 @callback
 def _async_clear_issues(hass: HomeAssistant, entry: ProflameConfigEntry) -> None:
-    for kind in (ISSUE_TRANSMITTER_MISSING, ISSUE_RECEIVER_MISSING):
+    for kind in (ISSUE_TRANSMITTER_MISSING, ISSUE_RECEIVER_MISSING, ISSUE_HANDSET_IN_CONTROL):
         ir.async_delete_issue(hass, DOMAIN, _issue_id(entry, kind))

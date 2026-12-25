@@ -8,7 +8,7 @@ None of it can be detected — the appliance answers no questions — so the onl
 available repair is to say the whole state again and let the next frame carry
 it.
 
-It only ever says that the fire is **off**. A re-assertion is a transmission
+It only ever says that the fireplace is **off**. A re-assertion is a transmission
 nobody asked for, made by a timer, possibly with nobody in the room; saying
 `power = on` there would light a gas appliance on the strength of a belief that
 may have gone stale. Saying `off` can only put a fire out. A continuous pilot is
@@ -16,11 +16,13 @@ a standing flame too, so a belief that includes one is left alone as well
 unless the user opts in. Both are off by default, along with the whole thing:
 the interval defaults to zero.
 
-Timed from the last transmission attempt, or from startup if there has been
-none, rather than on a fixed cadence. A fireplace being actively used is
-already being told its state repeatedly; there is nothing to repair a minute
-after a command landed. And a restart is not a reason to transmit: it is
-exactly when the belief is least certain.
+Timed from the last time the appliance was told anything, by us or by the
+handset, or from startup if there has been neither, rather than on a fixed
+cadence. A fireplace being actively used is already being told its state
+repeatedly; there is nothing to repair a minute after a command landed, and
+speaking while the handset is still transmitting would garble both. And a
+restart is not a reason to transmit: it is exactly when the belief is least
+certain.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .device import Change, ProflameDevice
+from .protocol import Mode
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -105,13 +108,15 @@ class ProflameReconciler:
     def _may_reassert(self) -> bool:
         """Whether the believed state is one a timer is allowed to say again.
 
-        Only an extinguished fire, and only without a standing pilot unless
-        that was opted into. Anything else asks for gas to burn, and that is
+        Only plain off, and only without a standing pilot unless that was
+        opted into. A handset thermostat mode is not off even with the fire
+        out: the handset repeats that itself, and it is not ours to say.
+        Anything else asks for gas to burn, and that is
         for a person or something they set up to decide, not a timer acting
         on a belief nobody has confirmed.
         """
         state = self.device.state
-        if state.power:
+        if state.mode is not Mode.OFF:
             return False
         return self.continuous_pilot or not state.pilot
 
@@ -131,13 +136,14 @@ class ProflameReconciler:
         the retry is immediate, forever, against a radio that is plainly not
         working.
 
-        With nothing attempted yet in this run of Home Assistant, counted from
+        The handset counts as well: whatever it said last, the appliance heard.
+
+        With none of that yet in this run of Home Assistant, counted from
         startup, so that starting up transmits nothing.
         """
-        attempts = [
-            at for at in (self.device.last_success, self.device.last_failure) if at
-        ]
-        return max([self._started, *attempts]) + self.interval
+        device = self.device
+        spoken = [at for at in (device.last_success, device.last_failure, device.last_heard) if at]
+        return max([self._started, *spoken]) + self.interval
 
     @callback
     def _async_schedule(self) -> None:
@@ -162,7 +168,9 @@ class ProflameReconciler:
 
     async def _async_fire(self, _now: datetime) -> None:
         self._cancel_timer = None
-        await self._async_reconcile()
+        # Not straight to the re-assertion: a handset repeating itself moves the
+        # deadline without changing the belief, so nothing rescheduled this.
+        self._async_schedule()
 
     async def _async_reconcile(self) -> None:
         """Re-assert the state, then arrange the next one either way."""

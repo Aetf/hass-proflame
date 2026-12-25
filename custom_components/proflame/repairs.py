@@ -1,4 +1,4 @@
-"""Repair flows: every issue this integration raises is fixed by reconfiguring.
+"""Repair flows: every fixable issue here is fixed by reconfiguring.
 
 A repair explains what is missing and then hands over to the entry's
 reconfigure flow, where the radios are picked again. It aborts rather than

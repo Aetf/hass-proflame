@@ -117,7 +117,7 @@ async def test_a_lit_fire_is_never_re_asserted(
     assert states_sent(sent) == []
 
     # Putting it out is a change of belief, and from then on it is fair game.
-    await device.async_set(Origin.USER, power=False)
+    await device.async_extinguish(Origin.USER)
     await wait(hass, freezer, INTERVAL)
 
     assert [state.power for state in states_sent(sent)] == [False, False]

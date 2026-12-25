@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from . import ProflameConfigEntry
 from .const import AUTO_OFF_NONE, AUTO_OFF_OPTIONS
-from .device import Origin
+from .device import Control, HandsetInControlError, Origin
 from .entity import ProflameEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,6 +127,11 @@ class ProflameAutoOff(ProflameEntity, SelectEntity):
         self._cancel = None
         try:
             await self.device.async_shut_down()
+        except HandsetInControlError:
+            # The device has recorded that the fire stays. Staying armed would
+            # only put it out later, at whatever moment somebody takes the
+            # handset off its thermostat to go on using the fire.
+            pass
         except HomeAssistantError as err:
             # Disarming first would be the worst of both: the radio is out, the
             # fire is still lit, and the one thing meant to put it out has
@@ -179,9 +184,10 @@ class ProflameAutoOff(ProflameEntity, SelectEntity):
         has reached temperature cycles the fire off constantly, and disarming
         there would quietly delete a timer the moment the room got warm.
 
-        So it disarms when the fire is out *and* nothing is driving it.
+        So it disarms when the fire is out *and* nothing is driving it, the
+        handset's own thermostats included.
         """
-        finished = not self.device.state.power and not self.device.managed
+        finished = self.device.control is Control.OFF
         if self._option != AUTO_OFF_NONE and finished:
             self._disarm()
             self._option = AUTO_OFF_NONE
