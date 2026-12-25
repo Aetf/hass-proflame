@@ -38,6 +38,10 @@ jobs:
       - run: |
           uv venv --python 3.14
           uv pip install -r requirements_test.txt
+          # Home Assistant only runs with the versions it constrains, and its
+          # package metadata does not carry them.
+          constraints=$(uv run python -c 'import pathlib, homeassistant; print(pathlib.Path(homeassistant.__file__).with_name("package_constraints.txt"))')
+          uv pip install -r requirements_test.txt -c "$constraints"
           uv run basedpyright
           uv run pytest
 
