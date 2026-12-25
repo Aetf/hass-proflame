@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/Aetf/hass-proflame/compare/v0.8.1...v0.9.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* the "Automatic control" binary sensor is replaced by a sensor naming who controls the fire.
+
+### Features
+
+* follow the handset's own thermostats, and leave the fire to them ([ac18550](https://github.com/Aetf/hass-proflame/commit/ac185504ef89c39bb75267787ed62c4ecdf1a155))
+
+
+### Bug Fixes
+
+* start a fresh fireplace from the state its handset was learned with ([#28](https://github.com/Aetf/hass-proflame/issues/28)) ([3bccd54](https://github.com/Aetf/hass-proflame/commit/3bccd54336dddf93796ee24b63745566f47e03e8))
+
 ## [0.8.1](https://github.com/Aetf/hass-proflame/compare/v0.8.0...v0.8.1) (2026-12-12)
 
 
